@@ -315,8 +315,6 @@ function App() {
         ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .78; ctx.fillRect(p.x, p.y, p.w, 3); ctx.globalAlpha = 1;
         ctx.strokeStyle = "#626a7d"; ctx.strokeRect(p.x, p.y, p.w, p.h);
       }
-      ctx.font = "24px monospace"; ctx.textAlign = "right"; ctx.textBaseline = "top";
-      ctx.fillStyle = "#c5c7d0"; ctx.globalAlpha = .72; ctx.fillText(`PLATTFORME ${platforms.length}`, W - 24, 20); ctx.globalAlpha = 1;
       world.current.fighters.forEach(drawFighter);
       for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life / .45); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); }
       ctx.globalAlpha = 1;
