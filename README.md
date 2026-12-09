@@ -6,7 +6,7 @@ Ein eigenständiges 2D-Stickman-Duell im Browser. Inspiriert von animierten Stic
 
 - **Lokal:** Zwei Spieler an einer Tastatur.
 - **Online:** Eine Person erstellt einen Raum und teilt den angezeigten Peer-Code. Die andere Person gibt ihn unter „Raum beitreten“ ein. Die Verbindung läuft direkt zwischen den Browsern über WebRTC; PeerJS Cloud übernimmt die Signalisierung.
-- **Steuerung Spieler 1:** A/D bewegen, W doppelspringen, F schlagen, G treten, S blocken. In der Luft ist ein zweiter Sprung möglich; springe auf die verteilten Plattformen.
+- **Steuerung Spieler 1:** A/D bewegen, W doppelspringen, F schlagen, G treten, S blocken. Die Arena ist doppelt so groß, mit 20 Plattformen. Die Sprunghöhe ist so ausgelegt, dass jede benachbarte Plattform mit einem Sprung erreichbar ist; ein zweiter Sprung bleibt als Extra möglich.
 - **Steuerung Spieler 2:** Pfeiltasten bewegen/doppelspringen, 1 schlagen, 2 treten, Pfeil runter blocken.
 - Best of three: Wer zuerst zwei Runden gewinnt, gewinnt das Match.
 
