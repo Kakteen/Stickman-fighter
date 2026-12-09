@@ -139,7 +139,8 @@ function App() {
         const f = w.fighters[i], o = w.fighters[1 - i], cur = inputs[i] || {}, prev = w.prev[i] || {};
         f.face = o.x >= f.x ? 1 : -1;
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
-        f.vx = move * (cur.guard && f.attackTime <= 0 ? 105 : 255);
+        f.guard = cur.guard && f.attackTime <= 0;
+        f.vx = move * (f.guard ? 105 : 255);
         if (move) f.walk += dt * 10;
         f.landTime = Math.max(0, f.landTime - dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
