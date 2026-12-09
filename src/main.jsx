@@ -3,11 +3,18 @@ import { createRoot } from "react-dom/client";
 import Peer from "peerjs";
 import "./style.css";
 
-const W = 1280, H = 720, FLOOR = 620;
+const W = 2560, H = 1440, FLOOR = 1240;
 const platforms = [
-  { x: 120, y: 525, w: 230, h: 16 }, { x: 420, y: 440, w: 225, h: 16 },
-  { x: 760, y: 520, w: 230, h: 16 }, { x: 300, y: 340, w: 220, h: 16 },
-  { x: 650, y: 245, w: 220, h: 16 }, { x: 1010, y: 400, w: 190, h: 16 },
+  { x: 120, y: 1030, w: 260, h: 20 }, { x: 480, y: 820, w: 250, h: 20 },
+  { x: 850, y: 1010, w: 250, h: 20 }, { x: 1220, y: 800, w: 250, h: 20 },
+  { x: 1600, y: 1000, w: 250, h: 20 }, { x: 1970, y: 790, w: 250, h: 20 },
+  { x: 2310, y: 990, w: 220, h: 20 }, { x: 2120, y: 760, w: 240, h: 20 },
+  { x: 1770, y: 550, w: 250, h: 20 }, { x: 1390, y: 760, w: 250, h: 20 },
+  { x: 1020, y: 540, w: 250, h: 20 }, { x: 650, y: 750, w: 250, h: 20 },
+  { x: 280, y: 530, w: 250, h: 20 }, { x: 100, y: 310, w: 250, h: 20 },
+  { x: 470, y: 520, w: 250, h: 20 }, { x: 850, y: 300, w: 250, h: 20 },
+  { x: 1230, y: 520, w: 250, h: 20 }, { x: 1610, y: 300, w: 250, h: 20 },
+  { x: 1990, y: 520, w: 250, h: 20 }, { x: 2290, y: 300, w: 220, h: 20 },
 ];
 const controls = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", guard: "s" },
@@ -16,7 +23,7 @@ const controls = [
 const colors = ["#d8ff55", "#ff5577"];
 const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1) => ({
-  fighters: [createFighter(0, 220), createFighter(1, 1060)], scores: [...scores], round, elapsed: 0,
+  fighters: [createFighter(0, 320), createFighter(1, 2240)], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
 const inputFor = (keys, i) => {
@@ -146,23 +153,23 @@ function App() {
         f.face = o.x >= f.x ? 1 : -1;
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
         f.guard = cur.guard && f.attackTime <= 0;
-        f.vx = move * (f.guard ? 105 : 255);
+        f.vx = move * (f.guard ? 135 : 330);
         if (move) f.walk += dt * 10;
         f.landTime = Math.max(0, f.landTime - dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
         if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
           const secondJump = f.jumps === 1;
-          f.vy = secondJump ? -560 : -610; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0; f.takeoffTime = .11;
+          f.vy = secondJump ? -780 : -900; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0; f.takeoffTime = .11;
           f.doubleJumpTime = secondJump ? .34 : 0; jumpBurst(f, secondJump);
         }
         if (cur.punch && !prev.punch) attack(f, "punch");
         if (cur.kick && !prev.kick) attack(f, "kick");
-        f.x = Math.max(70, Math.min(W - 70, f.x + f.vx * dt));
+        f.x = Math.max(110, Math.min(W - 110, f.x + f.vx * dt));
         const oldY = f.y, wasGrounded = f.ground;
         f.vy += 1500 * dt; f.y += f.vy * dt; f.ground = false;
         if (f.vy >= 0) {
-          const landed = platforms.find(p => oldY <= p.y && f.y >= p.y && f.x + 22 > p.x && f.x - 22 < p.x + p.w);
+          const landed = platforms.find(p => oldY <= p.y && f.y >= p.y && f.x + 36 > p.x && f.x - 36 < p.x + p.w);
           if (landed) { f.y = landed.y; f.vy = 0; f.ground = true; }
           else if (f.y >= FLOOR) { f.y = FLOOR; f.vy = 0; f.ground = true; }
         }
@@ -207,7 +214,7 @@ function App() {
       const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14 - takeoff * .10;
       const lean = moving ? .065 : takeoff ? -.07 * takeoff : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
 
-      ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX, squashY); ctx.rotate(lean);
+      ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX * 1.5, squashY * 1.5); ctx.rotate(lean);
       ctx.shadowColor = color; ctx.shadowBlur = 18; ctx.globalAlpha = .23;
       ctx.beginPath(); ctx.ellipse(0, 2, 34 + landing * 9, 7 - landing * 2, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
       ctx.globalAlpha = 1; ctx.shadowBlur = 0;
@@ -279,13 +286,13 @@ function App() {
       ctx.clearRect(0, 0, W, H);
       const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1c2131"); bg.addColorStop(1, "#11141b");
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 30; i++) {
         const x = i * 90 + 18, h = 35 + (i * 37 % 85); ctx.fillStyle = i % 2 ? "#202433" : "#252a3b"; ctx.fillRect(x, FLOOR - h, 51, h);
         ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .12;
         for (let yy = FLOOR - h + 10; yy < FLOOR - 8; yy += 13) for (let xx = x + 8; xx < x + 45; xx += 13) ctx.fillRect(xx, yy, 4, 3);
       }
       ctx.globalAlpha = 1; ctx.strokeStyle = "#343b4d"; ctx.lineWidth = 1;
-      for (let i = 0; i < 13; i++) { ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 220); ctx.lineTo(i * 80, FLOOR); ctx.stroke(); }
+      for (let i = 0; i <= 16; i++) { ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 220); ctx.lineTo(i * (W / 16), FLOOR); ctx.stroke(); }
       for (let j = 0; j < 4; j++) { const y = 360 + j * j * 9; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
       ctx.fillStyle = "#252a36"; ctx.fillRect(0, FLOOR, W, H - FLOOR); ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .65; ctx.fillRect(0, FLOOR, W, 2); ctx.globalAlpha = 1;
       ctx.setLineDash([6, 10]); ctx.strokeStyle = "#555b68"; ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 250); ctx.lineTo(W / 2, FLOOR); ctx.stroke(); ctx.setLineDash([]);
@@ -334,8 +341,8 @@ function App() {
       <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
         {screen === "menu" && <div className="overlay"><div className="modal">
-          <div className="eyebrow">STICKMAN DUELL · 2D</div><h1>ARE YOU<br/>READY?</h1>
-          <p>Ein eigenes Strichmännchen-Duell im Neon-Dojo. Kämpfe lokal an einer Tastatur oder verbinde dich online per Raumcode.</p>
+          <div className="eyebrow">STICKMAN DUELL · 2D · GROSSE ARENA</div><h1>ARE YOU<br/>READY?</h1>
+          <p>Eine doppelt so große Neon-Arena mit 20 Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
           <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
