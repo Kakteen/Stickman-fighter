@@ -4,14 +4,13 @@ import Peer from "peerjs";
 import "./style.css";
 
 const W = 2560, H = 1440, FLOOR = 1240;
+// At a 2 m character height, the closest platform edges keep about 1 m of clearance.
 const platforms = [
-  { x: 80, y: 1020, w: 300, h: 20 }, { x: 500, y: 820, w: 300, h: 20 },
-  { x: 930, y: 1000, w: 300, h: 20 }, { x: 1360, y: 790, w: 300, h: 20 },
-  { x: 1790, y: 990, w: 300, h: 20 }, { x: 2220, y: 780, w: 300, h: 20 },
-  { x: 1940, y: 530, w: 300, h: 20 }, { x: 1510, y: 750, w: 300, h: 20 },
-  { x: 1080, y: 520, w: 300, h: 20 }, { x: 650, y: 740, w: 300, h: 20 },
-  { x: 220, y: 510, w: 300, h: 20 }, { x: 540, y: 280, w: 300, h: 20 },
-  { x: 970, y: 500, w: 300, h: 20 }, { x: 1400, y: 270, w: 300, h: 20 },
+  { x: 80, y: 1020, w: 240, h: 20 }, { x: 380, y: 800, w: 240, h: 20 },
+  { x: 690, y: 1020, w: 240, h: 20 }, { x: 990, y: 800, w: 240, h: 20 },
+  { x: 1300, y: 1020, w: 240, h: 20 }, { x: 1600, y: 800, w: 240, h: 20 },
+  { x: 1910, y: 1020, w: 240, h: 20 }, { x: 2220, y: 800, w: 240, h: 20 },
+  { x: 1960, y: 580, w: 240, h: 20 }, { x: 1450, y: 580, w: 240, h: 20 },
 ];
 const controls = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", guard: "s" },
