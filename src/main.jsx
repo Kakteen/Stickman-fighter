@@ -19,11 +19,22 @@ const controls = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", crouch: "s" },
   { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", crouch: "arrowdown" },
 ];
-const colors = ["#d8ff55", "#ff5577"];
+const minecraftColors = [
+  { name: "Weiß", hex: "#F9FFFE" }, { name: "Orange", hex: "#F9801D" },
+  { name: "Magenta", hex: "#C74EBD" }, { name: "Hellblau", hex: "#3AB3DA" },
+  { name: "Gelb", hex: "#FED83D" }, { name: "Hellgrün", hex: "#80C71F" },
+  { name: "Pink", hex: "#F38BAA" }, { name: "Grau", hex: "#474F52" },
+  { name: "Hellgrau", hex: "#9D9D97" }, { name: "Türkis", hex: "#169C9C" },
+  { name: "Violett", hex: "#8932B8" }, { name: "Blau", hex: "#3C44AA" },
+  { name: "Braun", hex: "#835432" }, { name: "Grün", hex: "#5E7C16" },
+  { name: "Rot", hex: "#B02E26" }, { name: "Schwarz", hex: "#1D1D21" },
+];
+const defaultColorIndices = [5, 14];
+const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
-const freshWorld = (scores = [0, 0], round = 1) => ({
-  fighters: [createFighter(0, 320), createFighter(1, 2240)], scores: [...scores], round, elapsed: 0,
+const createFighter = (i, x, colorIndex = defaultColorIndices[i]) => ({ i, colorIndex, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
+const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices) => ({
+  fighters: [createFighter(0, 320, colorIndices[0]), createFighter(1, 2240, colorIndices[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
 const inputFor = (keys, i) => {
@@ -36,23 +47,26 @@ function App() {
   const mode = useRef("local"), remoteInput = useRef({}), connection = useRef(null), peer = useRef(null);
   const advanceRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
+  const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [colorPlayer, setColorPlayer] = useState(0);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
-  const [hud, setHud] = useState({ hp: [100, 100], scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true });
+  const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true });
 
   const publishHud = () => {
     const w = world.current;
-    setHud({ hp: w.fighters.map(f => f.hp), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing });
+    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing });
   };
   const advance = () => {
     if (mode.current === "guest") { connection.current?.send({ type: "next" }); return; }
     const w = world.current, scores = [...w.scores], round = w.matchOver ? 1 : w.round + 1;
-    world.current = freshWorld(w.matchOver ? [0, 0] : scores, round);
+    const colorIndices = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
+    world.current = freshWorld(w.matchOver ? [0, 0] : scores, round, colorIndices);
     publishHud();
   };
   advanceRef.current = advance;
 
   function hostGame() {
     setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …");
+    let remoteColorIndex = selectedColors[1];
     let attempts = 0;
     const startHost = () => {
       attempts += 1;
@@ -62,9 +76,13 @@ function App() {
         p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner"); });
         p.on("connection", conn => {
           connection.current = conn;
-          conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld(); publishHud(); });
+          conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex]); publishHud(); });
           conn.on("data", data => {
             if (data?.type === "input") remoteInput.current = data.input;
+            if (data?.type === "color" && Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) {
+              remoteColorIndex = data.colorIndex;
+              if (world.current.fighters[1]) { world.current.fighters[1].colorIndex = remoteColorIndex; publishHud(); }
+            }
             if (data?.type === "next") advanceRef.current();
           });
           conn.on("close", () => setStatus("Verbindung getrennt"));
@@ -95,7 +113,7 @@ function App() {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
         const conn = p.connect(code, { reliable: true }); connection.current = conn;
-        conn.on("open", () => { setStatus("Verbunden"); setScreen("game"); });
+        conn.on("open", () => { conn.send({ type: "color", colorIndex: selectedColors[1] }); setStatus("Verbunden"); setScreen("game"); });
         conn.on("data", data => {
           if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
         });
@@ -107,7 +125,7 @@ function App() {
   }
   function localGame() {
     mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler");
-    world.current = freshWorld(); publishHud(); setScreen("game");
+    world.current = freshWorld([0, 0], 1, selectedColors); publishHud(); setScreen("game");
   }
   function disconnect() {
     connection.current?.close(); peer.current?.destroy(); connection.current = null; peer.current = null;
@@ -147,7 +165,7 @@ function App() {
       const damage = type === "kick" ? (crouched ? 28 : 14) : 9;
       d.hp = Math.max(0, d.hp - damage);
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
-      d.ground = false; d.flash = 0.18; burst(d.x, d.y - (crouched ? 55 : 105), colors[a.i]);
+      d.ground = false; d.flash = 0.18; burst(d.x, d.y - (crouched ? 55 : 105), fighterColor(a));
       if (d.hp <= 0) finish(a.i);
     }
     function burst(x, y, color) {
@@ -158,7 +176,7 @@ function App() {
     }
     let particles = [];
     function jumpBurst(f, second) {
-      const count = second ? 14 : 8, color = second ? "#ffffff" : colors[f.i];
+      const count = second ? 14 : 8, color = second ? "#ffffff" : fighterColor(f);
       for (let i = 0; i < count; i++) {
         const a = Math.PI * (second ? .15 : .25) + Math.random() * Math.PI * (second ? 1.7 : .5);
         const speed = second ? 120 + Math.random() * 180 : 35 + Math.random() * 85;
@@ -168,7 +186,7 @@ function App() {
     function landingBurst(f) {
       for (let i = 0; i < 9; i++) {
         const side = i % 2 ? 1 : -1;
-        particles.push({ x: f.x + side * 8, y: f.y - 2, vx: side * (40 + Math.random() * 110), vy: -25 - Math.random() * 65, life: .22, color: colors[f.i], size: 2 + Math.random() * 2 });
+        particles.push({ x: f.x + side * 8, y: f.y - 2, vx: side * (40 + Math.random() * 110), vy: -25 - Math.random() * 65, life: .22, color: fighterColor(f), size: 2 + Math.random() * 2 });
       }
     }
     function step(dt, inputs) {
@@ -218,7 +236,7 @@ function App() {
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = width; ctx.lineCap = "round"; ctx.strokeStyle = color; ctx.stroke();
     }
     function drawFighter(f) {
-      const color = f.flash > 0 ? "#fff" : colors[f.i];
+      const color = f.flash > 0 ? "#fff" : fighterColor(f);
       const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
       const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
       const moving = f.ground && Math.abs(f.vx) > 8;
@@ -313,8 +331,14 @@ function App() {
       line(0, sy, rightElbow[0], rightElbow[1], 6, color); line(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
 
       const headY = -117 - rise * 2 + fall * 2;
-      ctx.beginPath(); ctx.arc(0, headY, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
-      ctx.beginPath(); ctx.arc(4, headY - 1, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 9; ctx.fill(); ctx.restore();
+      const headGradient = ctx.createRadialGradient(-6, headY - 7, 1, 0, headY, 19);
+      headGradient.addColorStop(0, "#ffffff"); headGradient.addColorStop(.24, color);
+      headGradient.addColorStop(.82, color); headGradient.addColorStop(1, "rgba(0,0,0,.36)");
+      ctx.shadowColor = color; ctx.shadowBlur = 13;
+      ctx.beginPath(); ctx.arc(0, headY, 19, 0, Math.PI * 2); ctx.fillStyle = headGradient; ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.ellipse(-6, headY - 7, 4.5, 2.5, -.55, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,.48)"; ctx.fill(); ctx.restore();
     }
     function draw() {
       ctx.clearRect(0, 0, W, H);
@@ -368,16 +392,16 @@ function App() {
     <header className="topline"><div className="brand">STICK<span>MAN</span> FIGHTER</div><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "LOCAL ARENA"}</div></header>
     <section className="cabinet">
       <div className="hud">
-        <div className="player"><div className="name-row"><span className="name p1">NEON</span><span className="subname">{onlineMode === "guest" ? "SPIELER 02" : "SPIELER 01"}</span></div><div className="bar"><div className="fill" style={{ width: hud.hp[0] + "%" }} /></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
+        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>NEON</span><span className="subname">{onlineMode === "guest" ? "SPIELER 02" : "SPIELER 01"}</span></div><div className="bar"><div className="fill" style={{ width: hud.hp[0] + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
         <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div></div>
-        <div className="player right"><div className="name-row"><span className="name p2">RIOT</span><span className="subname">{onlineMode === "host" ? "SPIELER 02" : "SPIELER 02"}</span></div><div className="bar"><div className="fill p2fill" style={{ width: hud.hp[1] + "%" }} /></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
+        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>RIOT</span><span className="subname">{onlineMode === "host" ? "SPIELER 02" : "SPIELER 02"}</span></div><div className="bar"><div className="fill p2fill" style={{ width: hud.hp[1] + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
       </div>
       <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
         {screen === "menu" && <div className="overlay"><div className="modal">
           <div className="eyebrow">STICKMAN DUELL · 2D · GROSSE ARENA</div><h1>ARE YOU<br/>READY?</h1>
           <p>Eine doppelt so große Neon-Arena mit 16 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
-          <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button></div>
+          <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button><button className="secondary color-menu-button" onClick={() => setScreen("colors")}>FARBEN WÄHLEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
@@ -385,6 +409,21 @@ function App() {
             <div className="status">{status}</div>
           </div>
           <div className="controls-intro"><b>NEON</b> A/D bewegen · W Doppelsprung · F Schlag · G Tritt · S Ducken<br/><b>RIOT</b> ←/→ bewegen · ↑ Doppelsprung · 1 Schlag · 2 Tritt · ↓ Ducken</div>
+        </div></div>}
+        {screen === "colors" && <div className="overlay"><div className="modal color-modal">
+          <div className="eyebrow">MINECRAFT · 16 FARBEN</div><h2 className="color-title">FARBE WÄHLEN</h2>
+          <p>Wähle die Farbe für jeden Spieler. Online ist Spieler 1 der Host und Spieler 2 der Gast.</p>
+          <div className="color-player-tabs">
+            {[0, 1].map(player => <button key={player} className={colorPlayer === player ? "color-player-tab active" : "color-player-tab"} onClick={() => setColorPlayer(player)} aria-pressed={colorPlayer === player}>
+              <i style={{ backgroundColor: minecraftColors[selectedColors[player]].hex }} /> SPIELER {player + 1}
+            </button>)}
+          </div>
+          <div className="palette-grid">
+            {minecraftColors.map((entry, index) => <button key={entry.name} className={selectedColors[colorPlayer] === index ? "color-swatch selected" : "color-swatch"} onClick={() => setSelectedColors(current => current.map((value, player) => player === colorPlayer ? index : value))} aria-label={entry.name + " für Spieler " + (colorPlayer + 1)} aria-pressed={selectedColors[colorPlayer] === index}>
+              <i style={{ backgroundColor: entry.hex }} /><span>{entry.name}</span>
+            </button>)}
+          </div>
+          <div className="color-picker-actions"><button className="primary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
         </div></div>}
         {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><button className="primary" onClick={continueRound}>{hud.matchOver ? "REVANCHE" : "WEITERKÄMPFEN"} →</button></div></div>}
       </div>
