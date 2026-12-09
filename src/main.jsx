@@ -214,7 +214,9 @@ function App() {
     const up = e => keys.current.delete(e.key.toLowerCase());
     const blur = () => keys.current.clear();
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
-    const canvas = canvasRef.current, ctx = canvas.getContext("2d");
+    const canvas = canvasRef.current, ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+    const backgroundCanvas = document.createElement("canvas"), backgroundCtx = backgroundCanvas.getContext("2d", { alpha: false });
+    let renderScaleX = 1, renderScaleY = 1, resizeObserver = null;
     let raf, last = performance.now(), lastNet = 0, lastHud = 0;
     function attack(f, type) { if (f.attackTime > 0) return; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
     function finish(winner) {
@@ -426,7 +428,8 @@ function App() {
       ctx.globalAlpha = 1; ctx.fillStyle = "#f3f1e9"; ctx.shadowColor = "#000"; ctx.shadowBlur = 5;
       ctx.fillText(label, f.x, labelY, 340); ctx.restore();
     }
-    function draw() {
+    function drawStaticBackground(targetCtx) {
+      const ctx = targetCtx;
       ctx.clearRect(0, 0, W, H);
       const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1c2131"); bg.addColorStop(1, "#11141b");
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
@@ -445,17 +448,36 @@ function App() {
         ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .78; ctx.fillRect(p.x, p.y, p.w, 3); ctx.globalAlpha = 1;
         ctx.strokeStyle = "#626a7d"; ctx.strokeRect(p.x, p.y, p.w, p.h);
       }
+      ctx.globalAlpha = 1;
+    }
+    function draw() {
+      ctx.drawImage(backgroundCanvas, 0, 0, W, H);
       world.current.fighters.forEach(drawFighter);
       for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life / .45); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); }
       ctx.globalAlpha = 1;
     }
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(1, Math.min(W, Math.round(rect.width * pixelRatio)));
+      const height = Math.max(1, Math.min(H, Math.round(rect.height * pixelRatio)));
+      if (canvas.width === width && canvas.height === height && backgroundCanvas.width === width && backgroundCanvas.height === height) return;
+      canvas.width = width; canvas.height = height;
+      backgroundCanvas.width = width; backgroundCanvas.height = height;
+      renderScaleX = width / W; renderScaleY = height / H;
+      ctx.setTransform(renderScaleX, 0, 0, renderScaleY, 0, 0);
+      backgroundCtx.setTransform(renderScaleX, 0, 0, renderScaleY, 0, 0);
+      drawStaticBackground(backgroundCtx);
+    }
     function loop(now) {
       const dt = Math.min(.033, (now - last) / 1000 || 0); last = now;
+      if (screen !== "game") { draw(); return; }
       const currentMode = mode.current;
-      if (screen === "game" && (currentMode === "local" || currentMode === "host")) {
+      if (currentMode === "local" || currentMode === "host") {
         const local = inputFor(keys.current, 0, controlBindingsRef.current), remote = currentMode === "local" ? inputFor(keys.current, 1, controlBindingsRef.current) : remoteInput.current;
         step(dt, [local, remote]);
-      } else if (screen === "game" && currentMode === "guest") {
+      } else if (currentMode === "guest") {
         connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
       }
       if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
@@ -466,8 +488,12 @@ function App() {
       if (now - lastHud > 120) { publishHud(); lastHud = now; }
       raf = requestAnimationFrame(loop);
     }
+    resizeCanvas();
+    resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resizeCanvas) : null;
+    resizeObserver?.observe(canvas);
+    window.addEventListener("resize", resizeCanvas);
     raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+    return () => { cancelAnimationFrame(raf); resizeObserver?.disconnect(); window.removeEventListener("resize", resizeCanvas); window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
   }, [screen]);
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
