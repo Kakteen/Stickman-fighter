@@ -14,7 +14,7 @@ const controls = [
   { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", guard: "arrowdown" },
 ];
 const colors = ["#d8ff55", "#ff5577"];
-const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, attack: null, attackTime: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, doubleJumpTime: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1) => ({
   fighters: [createFighter(0, 220), createFighter(1, 1060)], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
@@ -104,7 +104,7 @@ function App() {
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
     const canvas = canvasRef.current, ctx = canvas.getContext("2d");
     let raf, last = performance.now(), lastNet = 0, lastHud = 0;
-    function attack(f, type) { if (f.attackTime > 0) return; f.attack = type; f.attackTime = type === "punch" ? 280 : 420; f.hit = false; }
+    function attack(f, type) { if (f.attackTime > 0) return; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
     function finish(winner) {
       const w = world.current; if (!w.playing) return;
       w.playing = false; w.result = winner; w.scores[winner]++; w.matchOver = w.scores[winner] >= 2;
@@ -124,6 +124,14 @@ function App() {
       }
     }
     let particles = [];
+    function jumpBurst(f, second) {
+      const count = second ? 14 : 8, color = second ? "#ffffff" : colors[f.i];
+      for (let i = 0; i < count; i++) {
+        const a = Math.PI * (second ? .15 : .25) + Math.random() * Math.PI * (second ? 1.7 : .5);
+        const speed = second ? 120 + Math.random() * 180 : 35 + Math.random() * 85;
+        particles.push({ x: f.x, y: f.y - 5, vx: Math.cos(a) * speed, vy: -Math.abs(Math.sin(a) * speed) - (second ? 45 : 10), life: second ? .34 : .24, color, size: second ? 3 : 2 });
+      }
+    }
     function step(dt, inputs) {
       const w = world.current; if (!w.playing) return;
       w.elapsed += dt;
@@ -133,18 +141,27 @@ function App() {
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
         f.vx = move * (cur.guard && f.attackTime <= 0 ? 105 : 255);
         if (move) f.walk += dt * 10;
-        if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) { f.vy = f.jumps === 0 ? -610 : -560; f.jumps += 1; f.ground = false; }
+        f.landTime = Math.max(0, f.landTime - dt);
+        f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
+        if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
+          const secondJump = f.jumps === 1;
+          f.vy = secondJump ? -560 : -610; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0;
+          f.doubleJumpTime = secondJump ? .34 : 0; jumpBurst(f, secondJump);
+        }
         if (cur.punch && !prev.punch) attack(f, "punch");
         if (cur.kick && !prev.kick) attack(f, "kick");
         f.x = Math.max(70, Math.min(W - 70, f.x + f.vx * dt));
-        const oldY = f.y;
+        const oldY = f.y, wasGrounded = f.ground;
         f.vy += 1500 * dt; f.y += f.vy * dt; f.ground = false;
         if (f.vy >= 0) {
           const landed = platforms.find(p => oldY <= p.y && f.y >= p.y && f.x + 22 > p.x && f.x - 22 < p.x + p.w);
           if (landed) { f.y = landed.y; f.vy = 0; f.ground = true; }
           else if (f.y >= FLOOR) { f.y = FLOOR; f.vy = 0; f.ground = true; }
         }
-        if (f.ground) f.jumps = 0;
+        if (f.ground) {
+          f.jumps = 0; f.airTime = 0;
+          if (!wasGrounded) f.landTime = .22;
+        } else f.airTime += dt;
         if (f.attackTime > 0) {
           f.attackTime = Math.max(0, f.attackTime - dt * 1000);
           const active = f.attack === "punch" ? f.attackTime < 205 && f.attackTime > 115 : f.attackTime < 310 && f.attackTime > 195;
@@ -159,20 +176,57 @@ function App() {
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = width; ctx.lineCap = "round"; ctx.strokeStyle = color; ctx.stroke();
     }
     function drawFighter(f) {
-      const color = f.flash > 0 ? "#fff" : colors[f.i], bob = f.ground ? Math.sin(f.walk) * 2 : 0;
-      const punch = f.attack === "punch" && f.attackTime < 225, kick = f.attack === "kick" && f.attackTime < 345;
-      ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face, 1);
-      ctx.shadowColor = color; ctx.shadowBlur = 17; ctx.globalAlpha = .26;
-      ctx.beginPath(); ctx.ellipse(0, 2, 34, 7, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1; ctx.shadowBlur = 0;
-      const sy = -88, hy = -48, stride = f.ground ? Math.sin(f.walk) * 12 : 0;
-      line(-4, hy, -9 + stride, -4, 7, color); line(-9 + stride, -4, -15 + stride, -2, 5, color);
-      if (kick) { line(4, hy, 24, -45, 7, color); line(24, -45, 70, -58, 7, color); line(70, -58, 78, -56, 5, color); }
-      else { line(4, hy, 12 - stride, -5, 7, color); line(12 - stride, -5, 18 - stride, -2, 5, color); }
+      const color = f.flash > 0 ? "#fff" : colors[f.i];
+      const moving = f.ground && Math.abs(f.vx) > 8;
+      const gait = moving ? Math.sin(f.walk) : 0;
+      const rising = !f.ground && f.vy < -80, falling = !f.ground && f.vy >= -80;
+      const landing = f.landTime > 0 ? Math.sin(Math.PI * (1 - f.landTime / .22)) : 0;
+      const attackProgress = f.attackDuration ? 1 - f.attackTime / f.attackDuration : 0;
+      const punch = f.attack === "punch" && f.attackTime > 0;
+      const kick = f.attack === "kick" && f.attackTime > 0;
+      const anticipation = punch && attackProgress < .24;
+      const extension = punch ? Math.max(0, Math.min(1, (attackProgress - .22) / .20, ( .66 - attackProgress) / .12)) : 0;
+      const kickLift = kick ? Math.max(0, Math.min(1, (attackProgress - .12) / .18, ( .70 - attackProgress) / .17)) : 0;
+      const squashX = 1 + landing * .16, squashY = (rising ? 1.08 : falling ? .96 : 1) - landing * .13;
+      const stride = moving ? gait * 14 : 0;
+      ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.face * squashX, squashY);
+      if (f.doubleJumpTime > 0) {
+        const t = 1 - f.doubleJumpTime / .34;
+        ctx.rotate(Math.sin(t * Math.PI * 2) * .24);
+      } else if (moving) ctx.rotate(-.045);
+      ctx.shadowColor = color; ctx.shadowBlur = 18; ctx.globalAlpha = .24;
+      ctx.beginPath(); ctx.ellipse(0, 2, 34 + landing * 7, 7 - landing * 2, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+      ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+      if (!f.ground && Math.abs(f.vy) > 190) {
+        ctx.globalAlpha = .18; line(-17, -83, -31, -70, 2, color); line(17, -96, 31, -83, 2, color); ctx.globalAlpha = 1;
+      }
+      if (f.doubleJumpTime > 0) {
+        const t = 1 - f.doubleJumpTime / .34;
+        ctx.globalAlpha = Math.max(0, f.doubleJumpTime / .34) * .65; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, -68, 24 + t * 31, 12 + t * 15, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      const sy = -89, hy = -49;
+      let backKnee, backFoot, frontKnee, frontFoot;
+      if (rising) { backKnee = [-14, -27]; backFoot = [-24, -18]; frontKnee = [14, -32]; frontFoot = [25, -22]; }
+      else if (falling) { backKnee = [-20, -20]; backFoot = [-33, -5]; frontKnee = [15, -12]; frontFoot = [31, -27]; }
+      else { backKnee = [-9 + stride, -5]; backFoot = [-15 + stride, -2]; frontKnee = [12 - stride, -5]; frontFoot = [19 - stride, -2]; }
+      if (kick && kickLift > .08) { frontKnee = [12 + kickLift * 12, -38 - kickLift * 9]; frontFoot = [22 + kickLift * 49, -42 - kickLift * 18]; }
+      line(-4, hy, backKnee[0], backKnee[1], 7, color); line(backKnee[0], backKnee[1], backFoot[0], backFoot[1], 5, color);
+      line(4, hy, frontKnee[0], frontKnee[1], 7, color); line(frontKnee[0], frontKnee[1], frontFoot[0], frontFoot[1], 5, color);
       line(0, sy, 0, hy, 8, color);
-      if (punch) { line(0, sy, 14, -82, 6, color); line(14, -82, 54, -80, 6, color); }
-      else { line(0, sy, 13, -74, 6, color); line(13, -74, 21, -62, 5, color); line(0, sy, -14, -76, 6, color); line(-14, -76, -21, -63, 5, color); }
-      ctx.beginPath(); ctx.arc(0, -116, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, -116, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fill(); ctx.restore();
+
+      let leftElbow, leftHand, rightElbow, rightHand;
+      if (rising) { leftElbow = [-15, -111]; leftHand = [-25, -126]; rightElbow = [16, -106]; rightHand = [29, -121]; }
+      else if (falling) { leftElbow = [-21, -79]; leftHand = [-34, -64]; rightElbow = [21, -83]; rightHand = [37, -73]; }
+      else if (f.guard) { leftElbow = [-10, -85]; leftHand = [-4, -105]; rightElbow = [14, -84]; rightHand = [8, -106]; }
+      else { leftElbow = [-14, -76 + gait * 5]; leftHand = [-22, -62 + gait * 8]; rightElbow = [13, -75 - gait * 5]; rightHand = [21, -61 - gait * 8]; }
+      if (anticipation) { rightElbow = [18, -71]; rightHand = [29, -83]; }
+      if (extension > 0) { rightElbow = [14 + extension * 8, -82]; rightHand = [22 + extension * 46, -82 - extension * 4]; }
+      if (kick && kickLift > .08) { rightElbow = [18, -79]; rightHand = [28, -67]; }
+      line(0, sy, leftElbow[0], leftElbow[1], 6, color); line(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
+      line(0, sy, rightElbow[0], rightElbow[1], 6, color); line(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
+      ctx.beginPath(); ctx.arc(0, -117, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
+      ctx.beginPath(); ctx.arc(4, -118, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 9; ctx.fill(); ctx.restore();
     }
     function draw() {
       ctx.clearRect(0, 0, W, H);
