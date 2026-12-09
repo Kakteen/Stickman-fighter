@@ -3,15 +3,20 @@ import { createRoot } from "react-dom/client";
 import Peer from "peerjs";
 import "./style.css";
 
-const W = 960, H = 492, FLOOR = 408;
+const W = 1280, H = 720, FLOOR = 620;
+const platforms = [
+  { x: 120, y: 525, w: 230, h: 16 }, { x: 420, y: 440, w: 225, h: 16 },
+  { x: 760, y: 520, w: 230, h: 16 }, { x: 300, y: 340, w: 220, h: 16 },
+  { x: 650, y: 245, w: 220, h: 16 }, { x: 1010, y: 400, w: 190, h: 16 },
+];
 const controls = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", guard: "s" },
   { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", guard: "arrowdown" },
 ];
 const colors = ["#d8ff55", "#ff5577"];
-const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, attack: null, attackTime: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, attack: null, attackTime: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1) => ({
-  fighters: [createFighter(0, 275), createFighter(1, 685)], scores: [...scores], round, elapsed: 0,
+  fighters: [createFighter(0, 220), createFighter(1, 1060)], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
 const inputFor = (keys, i) => {
@@ -128,12 +133,18 @@ function App() {
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
         f.vx = move * (cur.guard && f.attackTime <= 0 ? 105 : 255);
         if (move) f.walk += dt * 10;
-        if (cur.jump && !prev.jump && f.ground) { f.vy = -570; f.ground = false; }
+        if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) { f.vy = f.jumps === 0 ? -610 : -560; f.jumps += 1; f.ground = false; }
         if (cur.punch && !prev.punch) attack(f, "punch");
         if (cur.kick && !prev.kick) attack(f, "kick");
         f.x = Math.max(70, Math.min(W - 70, f.x + f.vx * dt));
-        f.vy += 1500 * dt; f.y += f.vy * dt;
-        if (f.y >= FLOOR) { f.y = FLOOR; f.vy = 0; f.ground = true; }
+        const oldY = f.y;
+        f.vy += 1500 * dt; f.y += f.vy * dt; f.ground = false;
+        if (f.vy >= 0) {
+          const landed = platforms.find(p => oldY <= p.y && f.y >= p.y && f.x + 22 > p.x && f.x - 22 < p.x + p.w);
+          if (landed) { f.y = landed.y; f.vy = 0; f.ground = true; }
+          else if (f.y >= FLOOR) { f.y = FLOOR; f.vy = 0; f.ground = true; }
+        }
+        if (f.ground) f.jumps = 0;
         if (f.attackTime > 0) {
           f.attackTime = Math.max(0, f.attackTime - dt * 1000);
           const active = f.attack === "punch" ? f.attackTime < 205 && f.attackTime > 115 : f.attackTime < 310 && f.attackTime > 195;
@@ -167,16 +178,21 @@ function App() {
       ctx.clearRect(0, 0, W, H);
       const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1c2131"); bg.addColorStop(1, "#11141b");
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < 16; i++) {
         const x = i * 90 + 18, h = 35 + (i * 37 % 85); ctx.fillStyle = i % 2 ? "#202433" : "#252a3b"; ctx.fillRect(x, FLOOR - h, 51, h);
         ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .12;
         for (let yy = FLOOR - h + 10; yy < FLOOR - 8; yy += 13) for (let xx = x + 8; xx < x + 45; xx += 13) ctx.fillRect(xx, yy, 4, 3);
       }
       ctx.globalAlpha = 1; ctx.strokeStyle = "#343b4d"; ctx.lineWidth = 1;
-      for (let i = 0; i < 13; i++) { ctx.beginPath(); ctx.moveTo(W / 2, 350); ctx.lineTo(i * 80, FLOOR); ctx.stroke(); }
+      for (let i = 0; i < 13; i++) { ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 220); ctx.lineTo(i * 80, FLOOR); ctx.stroke(); }
       for (let j = 0; j < 4; j++) { const y = 360 + j * j * 9; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
       ctx.fillStyle = "#252a36"; ctx.fillRect(0, FLOOR, W, H - FLOOR); ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .65; ctx.fillRect(0, FLOOR, W, 2); ctx.globalAlpha = 1;
-      ctx.setLineDash([6, 10]); ctx.strokeStyle = "#555b68"; ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 150); ctx.lineTo(W / 2, FLOOR); ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash([6, 10]); ctx.strokeStyle = "#555b68"; ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 250); ctx.lineTo(W / 2, FLOOR); ctx.stroke(); ctx.setLineDash([]);
+      for (const p of platforms) {
+        ctx.fillStyle = "#303747"; ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .78; ctx.fillRect(p.x, p.y, p.w, 3); ctx.globalAlpha = 1;
+        ctx.strokeStyle = "#626a7d"; ctx.strokeRect(p.x, p.y, p.w, p.h);
+      }
       world.current.fighters.forEach(drawFighter);
       for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life / .45); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); }
       ctx.globalAlpha = 1;
@@ -226,7 +242,7 @@ function App() {
             <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value)} placeholder="Raumcode eingeben" aria-label="Raumcode" /><button className="secondary" onClick={joinGame}>BEITRETEN</button></div>
             <div className="status">{status}</div>
           </div>
-          <div className="controls-intro"><b>NEON</b> A/D bewegen · W springen · F Schlag · G Tritt<br/><b>RIOT</b> ←/→ bewegen · ↑ springen · 1 Schlag · 2 Tritt</div>
+          <div className="controls-intro"><b>NEON</b> A/D bewegen · W Doppelsprung · F Schlag · G Tritt<br/><b>RIOT</b> ←/→ bewegen · ↑ Doppelsprung · 1 Schlag · 2 Tritt</div>
         </div></div>}
         {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><button className="primary" onClick={continueRound}>{hud.matchOver ? "REVANCHE" : "WEITERKÄMPFEN"} →</button></div></div>}
       </div>
