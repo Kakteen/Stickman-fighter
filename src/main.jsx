@@ -11,20 +11,22 @@ const platforms = [
   { x: 1300, y: 1020, w: 240, h: 20 }, { x: 1600, y: 800, w: 240, h: 20 },
   { x: 1910, y: 1020, w: 240, h: 20 }, { x: 2220, y: 800, w: 240, h: 20 },
   { x: 1960, y: 580, w: 240, h: 20 }, { x: 1450, y: 580, w: 240, h: 20 },
+  { x: 940, y: 580, w: 240, h: 20 }, { x: 430, y: 580, w: 240, h: 20 },
+  { x: 100, y: 360, w: 240, h: 20 },
 ];
 const controls = [
-  { left: "a", right: "d", jump: "w", punch: "f", kick: "g", guard: "s" },
-  { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", guard: "arrowdown" },
+  { left: "a", right: "d", jump: "w", punch: "f", kick: "g", crouch: "s" },
+  { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", crouch: "arrowdown" },
 ];
 const colors = ["#d8ff55", "#ff5577"];
-const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1) => ({
   fighters: [createFighter(0, 320), createFighter(1, 2240)], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
 const inputFor = (keys, i) => {
   const c = controls[i];
-  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump), punch: keys.has(c.punch), kick: keys.has(c.kick), guard: keys.has(c.guard) };
+  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
 };
 
 function App() {
@@ -114,6 +116,7 @@ function App() {
     }
     function strike(a, d, type) {
       const dx = d.x - a.x, reach = type === "kick" ? 112 : 86;
+      if (type === "punch" && d.crouchAmount > .65) return;
       if (Math.abs(dx) > reach || Math.abs(d.y - a.y) > 105 || dx * a.face < 0) return;
       d.hp = Math.max(0, d.hp - (type === "kick" ? 14 : 9));
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
@@ -148,8 +151,9 @@ function App() {
         const f = w.fighters[i], o = w.fighters[1 - i], cur = inputs[i] || {}, prev = w.prev[i] || {};
         f.face = o.x >= f.x ? 1 : -1;
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
-        f.guard = cur.guard && f.attackTime <= 0;
-        f.vx = move * (f.guard ? 135 : 330);
+        f.crouch = cur.crouch && f.attackTime <= 0;
+        f.crouchAmount += ((f.crouch ? 1 : 0) - f.crouchAmount) * Math.min(1, dt * 16);
+        f.vx = move * (f.crouch ? 135 : 330);
         if (move) f.walk += dt * 10;
         f.landTime = Math.max(0, f.landTime - dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
@@ -197,6 +201,7 @@ function App() {
       const rise = rising ? clamp(-f.vy / 610) : 0;
       const fall = falling ? clamp(f.vy / 620) : 0;
       const landing = f.landTime > 0 ? Math.sin(Math.PI * (1 - f.landTime / .22)) : 0;
+      const crouch = ease(f.crouchAmount || 0);
       const takeoff = f.takeoffTime > 0 ? f.takeoffTime / .11 : 0;
       const attackProgress = f.attackDuration ? 1 - f.attackTime / f.attackDuration : 0;
       const punch = f.attack === "punch" && f.attackTime > 0;
@@ -206,8 +211,8 @@ function App() {
       const anticipation = punch && attackProgress < .18;
       const stride = moving ? gait * 17 : 0;
       const bob = moving ? Math.abs(Math.sin(f.walk * 2)) * 3.5 : idle;
-      const squashX = 1 + landing * .17 + takeoff * .08;
-      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14 - takeoff * .10;
+      const squashX = 1 + landing * .17 + takeoff * .08 + crouch * .08;
+      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14 - takeoff * .10 - crouch * .18;
       const lean = moving ? .065 : takeoff ? -.07 * takeoff : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
 
       ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX * 1.5, squashY * 1.5); ctx.rotate(lean);
@@ -225,7 +230,7 @@ function App() {
         ctx.beginPath(); ctx.ellipse(0, -68, 24 + t * 31, 12 + t * 15, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
 
-      const sy = -89, hy = -49 + landing * 5;
+      const sy = -89 + crouch * 12, hy = -49 + landing * 5 + crouch * 8;
       let backKnee, backFoot, frontKnee, frontFoot;
       if (takeoff) {
         backKnee = [-14, -18]; backFoot = [-23, -5]; frontKnee = [15, -20]; frontFoot = [25, -5];
@@ -240,6 +245,11 @@ function App() {
         backFoot = [-15 + stride * 1.25, -2 - landing * 2];
         frontKnee = [12 - stride, -5 - Math.max(0, gait) * 7 - landing * 15];
         frontFoot = [19 - stride * 1.25, -2 - landing * 2];
+      }
+      if (f.ground && crouch > .02) {
+        const bend = crouch * 17;
+        backKnee = [-14, -12 - bend]; backFoot = [-25, -2];
+        frontKnee = [14, -12 - bend]; frontFoot = [25, -2];
       }
       if (kickLift > .06) {
         frontKnee = [12 + kickLift * 14, -34 - kickLift * 10];
@@ -258,8 +268,9 @@ function App() {
       } else if (falling) {
         leftElbow = [-21 - fall * 7, -79 + fall * 8]; leftHand = [-34 - fall * 9, -64 + fall * 10];
         rightElbow = [21 + fall * 7, -83 + fall * 5]; rightHand = [37 + fall * 9, -73 + fall * 8];
-      } else if (f.guard) {
-        leftElbow = [-10, -85]; leftHand = [-4, -105]; rightElbow = [14, -84]; rightHand = [8, -106];
+      } else if (crouch > .02) {
+        leftElbow = [-12, -73 + crouch * 3]; leftHand = [-7, -91 + crouch * 4];
+        rightElbow = [14, -73 + crouch * 3]; rightHand = [8, -91 + crouch * 4];
       } else {
         leftElbow = [-14 - gait * 8, -76 + gait * 7]; leftHand = [-22 - gait * 12, -62 + gait * 10];
         rightElbow = [13 + gait * 8, -75 - gait * 7]; rightHand = [21 + gait * 12, -61 - gait * 10];
@@ -274,7 +285,7 @@ function App() {
       line(0, sy, leftElbow[0], leftElbow[1], 6, color); line(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
       line(0, sy, rightElbow[0], rightElbow[1], 6, color); line(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
 
-      const headY = -117 - rise * 2 + fall * 2;
+      const headY = -117 - rise * 2 + fall * 2 + crouch * 25;
       ctx.beginPath(); ctx.arc(0, headY, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
       ctx.beginPath(); ctx.arc(4, headY - 1, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 9; ctx.fill(); ctx.restore();
     }
@@ -338,7 +349,7 @@ function App() {
         <canvas ref={canvasRef} width={W} height={H} />
         {screen === "menu" && <div className="overlay"><div className="modal">
           <div className="eyebrow">STICKMAN DUELL · 2D · GROSSE ARENA</div><h1>ARE YOU<br/>READY?</h1>
-          <p>Eine doppelt so große Neon-Arena mit 14 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
+          <p>Eine doppelt so große Neon-Arena mit 13 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
           <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
@@ -346,11 +357,11 @@ function App() {
             <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value)} placeholder="Raumcode eingeben" aria-label="Raumcode" /><button className="secondary" onClick={joinGame}>BEITRETEN</button></div>
             <div className="status">{status}</div>
           </div>
-          <div className="controls-intro"><b>NEON</b> A/D bewegen · W Doppelsprung · F Schlag · G Tritt<br/><b>RIOT</b> ←/→ bewegen · ↑ Doppelsprung · 1 Schlag · 2 Tritt</div>
+          <div className="controls-intro"><b>NEON</b> A/D bewegen · W Doppelsprung · F Schlag · G Tritt · S Ducken<br/><b>RIOT</b> ←/→ bewegen · ↑ Doppelsprung · 1 Schlag · 2 Tritt · ↓ Ducken</div>
         </div></div>}
         {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><button className="primary" onClick={continueRound}>{hud.matchOver ? "REVANCHE" : "WEITERKÄMPFEN"} →</button></div></div>}
       </div>
-      <div className="bottom"><div className="controls"><b>A</b><b>D</b> BEWEGEN · <b>W</b> SPRINGEN<br/><b>F</b> SCHLAG · <b>G</b> TRITT</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right"><b>←</b><b>→</b> BEWEGEN · <b>↑</b> SPRINGEN<br/><b>1</b> SCHLAG · <b>2</b> TRITT</div><button className="reset" onClick={disconnect}>↻ ZUM MENÜ</button></div>
+      <div className="bottom"><div className="controls"><b>A</b><b>D</b> BEWEGEN · <b>W</b> SPRINGEN<br/><b>F</b> SCHLAG · <b>G</b> TRITT · <b>S</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right"><b>←</b><b>→</b> BEWEGEN · <b>↑</b> SPRINGEN<br/><b>1</b> SCHLAG · <b>2</b> TRITT · <b>↓</b> DUCKEN</div><button className="reset" onClick={disconnect}>↻ ZUM MENÜ</button></div>
     </section>
     <footer className="footer"><span>STICKMAN FIGHTER — LOCAL ARENA</span><span>NO DOWNLOAD · JUST FIGHT</span></footer>
   </main>;
