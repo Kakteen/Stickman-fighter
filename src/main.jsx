@@ -14,7 +14,7 @@ const controls = [
   { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", guard: "arrowdown" },
 ];
 const colors = ["#d8ff55", "#ff5577"];
-const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, doubleJumpTime: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1) => ({
   fighters: [createFighter(0, 220), createFighter(1, 1060)], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
@@ -132,6 +132,12 @@ function App() {
         particles.push({ x: f.x, y: f.y - 5, vx: Math.cos(a) * speed, vy: -Math.abs(Math.sin(a) * speed) - (second ? 45 : 10), life: second ? .34 : .24, color, size: second ? 3 : 2 });
       }
     }
+    function landingBurst(f) {
+      for (let i = 0; i < 9; i++) {
+        const side = i % 2 ? 1 : -1;
+        particles.push({ x: f.x + side * 8, y: f.y - 2, vx: side * (40 + Math.random() * 110), vy: -25 - Math.random() * 65, life: .22, color: colors[f.i], size: 2 + Math.random() * 2 });
+      }
+    }
     function step(dt, inputs) {
       const w = world.current; if (!w.playing) return;
       w.elapsed += dt;
@@ -144,9 +150,10 @@ function App() {
         if (move) f.walk += dt * 10;
         f.landTime = Math.max(0, f.landTime - dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
+        f.takeoffTime = Math.max(0, f.takeoffTime - dt);
         if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
           const secondJump = f.jumps === 1;
-          f.vy = secondJump ? -560 : -610; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0;
+          f.vy = secondJump ? -560 : -610; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0; f.takeoffTime = .11;
           f.doubleJumpTime = secondJump ? .34 : 0; jumpBurst(f, secondJump);
         }
         if (cur.punch && !prev.punch) attack(f, "punch");
@@ -161,7 +168,7 @@ function App() {
         }
         if (f.ground) {
           f.jumps = 0; f.airTime = 0;
-          if (!wasGrounded) f.landTime = .22;
+          if (!wasGrounded) { f.landTime = .22; landingBurst(f); }
         } else f.airTime += dt;
         if (f.attackTime > 0) {
           f.attackTime = Math.max(0, f.attackTime - dt * 1000);
@@ -187,6 +194,7 @@ function App() {
       const rise = rising ? clamp(-f.vy / 610) : 0;
       const fall = falling ? clamp(f.vy / 620) : 0;
       const landing = f.landTime > 0 ? Math.sin(Math.PI * (1 - f.landTime / .22)) : 0;
+      const takeoff = f.takeoffTime > 0 ? f.takeoffTime / .11 : 0;
       const attackProgress = f.attackDuration ? 1 - f.attackTime / f.attackDuration : 0;
       const punch = f.attack === "punch" && f.attackTime > 0;
       const kick = f.attack === "kick" && f.attackTime > 0;
@@ -195,9 +203,9 @@ function App() {
       const anticipation = punch && attackProgress < .18;
       const stride = moving ? gait * 17 : 0;
       const bob = moving ? Math.abs(Math.sin(f.walk * 2)) * 3.5 : idle;
-      const squashX = 1 + landing * .17;
-      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14;
-      const lean = moving ? .065 : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
+      const squashX = 1 + landing * .17 + takeoff * .08;
+      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14 - takeoff * .10;
+      const lean = moving ? .065 : takeoff ? -.07 * takeoff : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
 
       ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX, squashY); ctx.rotate(lean);
       ctx.shadowColor = color; ctx.shadowBlur = 18; ctx.globalAlpha = .23;
@@ -216,7 +224,9 @@ function App() {
 
       const sy = -89, hy = -49 + landing * 5;
       let backKnee, backFoot, frontKnee, frontFoot;
-      if (rising) {
+      if (takeoff) {
+        backKnee = [-14, -18]; backFoot = [-23, -5]; frontKnee = [15, -20]; frontFoot = [25, -5];
+      } else if (rising) {
         backKnee = [-14 - rise * 3, -27 - rise * 5]; backFoot = [-24, -18 - rise * 8];
         frontKnee = [14 + rise * 2, -32 - rise * 4]; frontFoot = [25, -22 - rise * 9];
       } else if (falling) {
@@ -237,7 +247,9 @@ function App() {
       line(0, sy, 0, hy, 8, color);
 
       let leftElbow, leftHand, rightElbow, rightHand;
-      if (rising) {
+      if (takeoff) {
+        leftElbow = [-18, -70]; leftHand = [-29, -59]; rightElbow = [16, -69]; rightHand = [29, -58];
+      } else if (rising) {
         leftElbow = [-15 - rise * 3, -105 - rise * 8]; leftHand = [-27 - rise * 5, -119 - rise * 10];
         rightElbow = [16 + rise * 4, -108 - rise * 9]; rightHand = [29 + rise * 4, -122 - rise * 11];
       } else if (falling) {
