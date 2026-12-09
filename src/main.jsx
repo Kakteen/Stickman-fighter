@@ -287,13 +287,13 @@ function App() {
       const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1c2131"); bg.addColorStop(1, "#11141b");
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       for (let i = 0; i < 30; i++) {
-        const x = i * 90 + 18, h = 35 + (i * 37 % 85); ctx.fillStyle = i % 2 ? "#202433" : "#252a3b"; ctx.fillRect(x, FLOOR - h, 51, h);
+        const x = i * 86 + 18, h = 70 + (i * 37 % 170); ctx.fillStyle = i % 2 ? "#202433" : "#252a3b"; ctx.fillRect(x, FLOOR - h, 82, h);
         ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .12;
         for (let yy = FLOOR - h + 10; yy < FLOOR - 8; yy += 13) for (let xx = x + 8; xx < x + 45; xx += 13) ctx.fillRect(xx, yy, 4, 3);
       }
       ctx.globalAlpha = 1; ctx.strokeStyle = "#343b4d"; ctx.lineWidth = 1;
       for (let i = 0; i <= 16; i++) { ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 220); ctx.lineTo(i * (W / 16), FLOOR); ctx.stroke(); }
-      for (let j = 0; j < 4; j++) { const y = 360 + j * j * 9; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      for (let j = 0; j < 4; j++) { const y = FLOOR - 520 + j * j * 36; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
       ctx.fillStyle = "#252a36"; ctx.fillRect(0, FLOOR, W, H - FLOOR); ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .65; ctx.fillRect(0, FLOOR, W, 2); ctx.globalAlpha = 1;
       ctx.setLineDash([6, 10]); ctx.strokeStyle = "#555b68"; ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 250); ctx.lineTo(W / 2, FLOOR); ctx.stroke(); ctx.setLineDash([]);
       for (const p of platforms) {
