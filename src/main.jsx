@@ -12,7 +12,8 @@ const platforms = [
   { x: 1910, y: 1020, w: 240, h: 20 }, { x: 2220, y: 800, w: 240, h: 20 },
   { x: 1960, y: 580, w: 240, h: 20 }, { x: 1450, y: 580, w: 240, h: 20 },
   { x: 940, y: 580, w: 240, h: 20 }, { x: 430, y: 580, w: 240, h: 20 },
-  { x: 100, y: 360, w: 240, h: 20 },
+  { x: 100, y: 360, w: 240, h: 20 }, { x: 780, y: 360, w: 240, h: 20 },
+  { x: 1460, y: 360, w: 240, h: 20 }, { x: 2140, y: 360, w: 240, h: 20 },
 ];
 const controls = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", crouch: "s" },
@@ -116,11 +117,17 @@ function App() {
     }
     function strike(a, d, type) {
       const dx = d.x - a.x, reach = type === "kick" ? 112 : 86;
-      if (type === "punch" && d.crouchAmount > .65) return;
-      if (Math.abs(dx) > reach || Math.abs(d.y - a.y) > 105 || dx * a.face < 0) return;
-      d.hp = Math.max(0, d.hp - (type === "kick" ? 14 : 9));
+      const crouched = d.crouchAmount > .65;
+      const targetTop = d.y - (crouched ? 100 : 200);
+      const hitCenter = a.y - (type === "kick" ? 58 : 140);
+      const hitHalfHeight = type === "kick" ? 24 : 24;
+      const hitsVertically = hitCenter + hitHalfHeight >= targetTop && hitCenter - hitHalfHeight <= d.y;
+      if (type === "punch" && crouched) return;
+      if (Math.abs(dx) > reach || !hitsVertically || dx * a.face < 0) return;
+      const damage = type === "kick" ? (crouched ? 28 : 14) : 9;
+      d.hp = Math.max(0, d.hp - damage);
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
-      d.ground = false; d.flash = 0.18; burst(d.x, d.y - 65, colors[a.i]);
+      d.ground = false; d.flash = 0.18; burst(d.x, d.y - (crouched ? 55 : 105), colors[a.i]);
       if (d.hp <= 0) finish(a.i);
     }
     function burst(x, y, color) {
@@ -212,7 +219,7 @@ function App() {
       const stride = moving ? gait * 17 : 0;
       const bob = moving ? Math.abs(Math.sin(f.walk * 2)) * 3.5 : idle;
       const squashX = 1 + landing * .17 + takeoff * .08 + crouch * .08;
-      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14 - takeoff * .10 - crouch * .18;
+      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) * (1 - .5 * crouch) - landing * .14 - takeoff * .10;
       const lean = moving ? .065 : takeoff ? -.07 * takeoff : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
 
       ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX * 1.5, squashY * 1.5); ctx.rotate(lean);
@@ -230,7 +237,7 @@ function App() {
         ctx.beginPath(); ctx.ellipse(0, -68, 24 + t * 31, 12 + t * 15, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
 
-      const sy = -89 + crouch * 12, hy = -49 + landing * 5 + crouch * 8;
+      const sy = -89, hy = -49 + landing * 5;
       let backKnee, backFoot, frontKnee, frontFoot;
       if (takeoff) {
         backKnee = [-14, -18]; backFoot = [-23, -5]; frontKnee = [15, -20]; frontFoot = [25, -5];
@@ -285,7 +292,7 @@ function App() {
       line(0, sy, leftElbow[0], leftElbow[1], 6, color); line(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
       line(0, sy, rightElbow[0], rightElbow[1], 6, color); line(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
 
-      const headY = -117 - rise * 2 + fall * 2 + crouch * 25;
+      const headY = -117 - rise * 2 + fall * 2;
       ctx.beginPath(); ctx.arc(0, headY, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
       ctx.beginPath(); ctx.arc(4, headY - 1, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 9; ctx.fill(); ctx.restore();
     }
@@ -353,7 +360,7 @@ function App() {
         <canvas ref={canvasRef} width={W} height={H} />
         {screen === "menu" && <div className="overlay"><div className="modal">
           <div className="eyebrow">STICKMAN DUELL · 2D · GROSSE ARENA</div><h1>ARE YOU<br/>READY?</h1>
-          <p>Eine doppelt so große Neon-Arena mit 13 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
+          <p>Eine doppelt so große Neon-Arena mit 16 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
           <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
