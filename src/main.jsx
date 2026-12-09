@@ -5,16 +5,13 @@ import "./style.css";
 
 const W = 2560, H = 1440, FLOOR = 1240;
 const platforms = [
-  { x: 120, y: 1030, w: 260, h: 20 }, { x: 480, y: 820, w: 250, h: 20 },
-  { x: 850, y: 1010, w: 250, h: 20 }, { x: 1220, y: 800, w: 250, h: 20 },
-  { x: 1600, y: 1000, w: 250, h: 20 }, { x: 1970, y: 790, w: 250, h: 20 },
-  { x: 2310, y: 990, w: 220, h: 20 }, { x: 2120, y: 760, w: 240, h: 20 },
-  { x: 1770, y: 550, w: 250, h: 20 }, { x: 1390, y: 760, w: 250, h: 20 },
-  { x: 1020, y: 540, w: 250, h: 20 }, { x: 650, y: 750, w: 250, h: 20 },
-  { x: 280, y: 530, w: 250, h: 20 }, { x: 100, y: 310, w: 250, h: 20 },
-  { x: 470, y: 520, w: 250, h: 20 }, { x: 850, y: 300, w: 250, h: 20 },
-  { x: 1230, y: 520, w: 250, h: 20 }, { x: 1610, y: 300, w: 250, h: 20 },
-  { x: 1990, y: 520, w: 250, h: 20 }, { x: 2290, y: 300, w: 220, h: 20 },
+  { x: 80, y: 1020, w: 300, h: 20 }, { x: 500, y: 820, w: 300, h: 20 },
+  { x: 930, y: 1000, w: 300, h: 20 }, { x: 1360, y: 790, w: 300, h: 20 },
+  { x: 1790, y: 990, w: 300, h: 20 }, { x: 2220, y: 780, w: 300, h: 20 },
+  { x: 1940, y: 530, w: 300, h: 20 }, { x: 1510, y: 750, w: 300, h: 20 },
+  { x: 1080, y: 520, w: 300, h: 20 }, { x: 650, y: 740, w: 300, h: 20 },
+  { x: 220, y: 510, w: 300, h: 20 }, { x: 540, y: 280, w: 300, h: 20 },
+  { x: 970, y: 500, w: 300, h: 20 }, { x: 1400, y: 270, w: 300, h: 20 },
 ];
 const controls = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", guard: "s" },
@@ -342,7 +339,7 @@ function App() {
         <canvas ref={canvasRef} width={W} height={H} />
         {screen === "menu" && <div className="overlay"><div className="modal">
           <div className="eyebrow">STICKMAN DUELL · 2D · GROSSE ARENA</div><h1>ARE YOU<br/>READY?</h1>
-          <p>Eine doppelt so große Neon-Arena mit 20 Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
+          <p>Eine doppelt so große Neon-Arena mit 14 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
           <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
