@@ -310,12 +310,10 @@ function App() {
       for (let j = 0; j < 4; j++) { const y = FLOOR - 520 + j * j * 36; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
       ctx.fillStyle = "#252a36"; ctx.fillRect(0, FLOOR, W, H - FLOOR); ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .65; ctx.fillRect(0, FLOOR, W, 2); ctx.globalAlpha = 1;
       ctx.setLineDash([6, 10]); ctx.strokeStyle = "#555b68"; ctx.beginPath(); ctx.moveTo(W / 2, FLOOR - 250); ctx.lineTo(W / 2, FLOOR); ctx.stroke(); ctx.setLineDash([]);
-      for (const [index, p] of platforms.entries()) {
+      for (const p of platforms) {
         ctx.fillStyle = "#303747"; ctx.fillRect(p.x, p.y, p.w, p.h);
         ctx.fillStyle = "#d8ff55"; ctx.globalAlpha = .78; ctx.fillRect(p.x, p.y, p.w, 3); ctx.globalAlpha = 1;
         ctx.strokeStyle = "#626a7d"; ctx.strokeRect(p.x, p.y, p.w, p.h);
-        ctx.font = "24px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
-        ctx.fillStyle = "#f3f1e9"; ctx.globalAlpha = .76; ctx.fillText(String(index + 1).padStart(2, "0"), p.x + p.w / 2, p.y - 7); ctx.globalAlpha = 1;
       }
       ctx.font = "24px monospace"; ctx.textAlign = "right"; ctx.textBaseline = "top";
       ctx.fillStyle = "#c5c7d0"; ctx.globalAlpha = .72; ctx.fillText(`PLATTFORME ${platforms.length}`, W - 24, 20); ctx.globalAlpha = 1;
