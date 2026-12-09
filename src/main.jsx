@@ -20,6 +20,7 @@ const controls = [
   { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", crouch: "arrowdown" },
 ];
 const colors = ["#d8ff55", "#ff5577"];
+const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
 const createFighter = (i, x) => ({ i, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1) => ({
   fighters: [createFighter(0, 320), createFighter(1, 2240)], scores: [...scores], round, elapsed: 0,
@@ -52,24 +53,43 @@ function App() {
 
   function hostGame() {
     setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …");
-    try {
-      const p = new Peer(); peer.current = p;
-      p.on("open", id => { setRoom(id); setStatus("Warte auf Gegner"); });
-      p.on("connection", conn => {
-        connection.current = conn;
-        conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld(); publishHud(); });
-        conn.on("data", data => {
-          if (data?.type === "input") remoteInput.current = data.input;
-          if (data?.type === "next") advanceRef.current();
+    let attempts = 0;
+    const startHost = () => {
+      attempts += 1;
+      try {
+        const p = new Peer(createRoomCode()); peer.current = p;
+        let opened = false;
+        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner"); });
+        p.on("connection", conn => {
+          connection.current = conn;
+          conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld(); publishHud(); });
+          conn.on("data", data => {
+            if (data?.type === "input") remoteInput.current = data.input;
+            if (data?.type === "next") advanceRef.current();
+          });
+          conn.on("close", () => setStatus("Verbindung getrennt"));
         });
-        conn.on("close", () => setStatus("Verbindung getrennt"));
-      });
-      p.on("error", err => setStatus("Verbindung fehlgeschlagen: " + err.type));
-    } catch { setStatus("PeerJS konnte nicht gestartet werden."); }
+        p.on("error", err => {
+          if (peer.current !== p) return;
+          if (!opened && err.type === "unavailable-id" && attempts < 10) {
+            peer.current = null; p.destroy();
+            setStatus("Code bereits belegt — neuer Code wird gesucht …");
+            startHost();
+          } else if (!opened && err.type === "unavailable-id") {
+            peer.current = null; p.destroy();
+            setStatus("Kein freier 6-stelliger Code gefunden. Bitte erneut versuchen.");
+          } else setStatus("Verbindung fehlgeschlagen: " + err.type);
+        });
+      } catch {
+        if (attempts < 10) startHost();
+        else setStatus("PeerJS konnte nicht gestartet werden.");
+      }
+    };
+    startHost();
   }
   function joinGame() {
     const code = joinCode.trim();
-    if (!code) return;
+    if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
     setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
@@ -361,7 +381,7 @@ function App() {
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
-            <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value)} placeholder="Raumcode eingeben" aria-label="Raumcode" /><button className="secondary" onClick={joinGame}>BEITRETEN</button></div>
+            <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="6-stelliger Zahlencode" aria-label="6-stelliger Zahlencode" /><button className="secondary" onClick={joinGame}>BEITRETEN</button></div>
             <div className="status">{status}</div>
           </div>
           <div className="controls-intro"><b>NEON</b> A/D bewegen · W Doppelsprung · F Schlag · G Tritt · S Ducken<br/><b>RIOT</b> ←/→ bewegen · ↑ Doppelsprung · 1 Schlag · 2 Tritt · ↓ Ducken</div>
