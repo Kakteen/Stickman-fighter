@@ -178,56 +178,90 @@ function App() {
     }
     function drawFighter(f) {
       const color = f.flash > 0 ? "#fff" : colors[f.i];
+      const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+      const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
       const moving = f.ground && Math.abs(f.vx) > 8;
       const gait = moving ? Math.sin(f.walk) : 0;
+      const idle = Math.sin(performance.now() * .0032 + f.i * 2) * 1.5;
       const rising = !f.ground && f.vy < -80, falling = !f.ground && f.vy >= -80;
+      const rise = rising ? clamp(-f.vy / 610) : 0;
+      const fall = falling ? clamp(f.vy / 620) : 0;
       const landing = f.landTime > 0 ? Math.sin(Math.PI * (1 - f.landTime / .22)) : 0;
       const attackProgress = f.attackDuration ? 1 - f.attackTime / f.attackDuration : 0;
       const punch = f.attack === "punch" && f.attackTime > 0;
       const kick = f.attack === "kick" && f.attackTime > 0;
-      const anticipation = punch && attackProgress < .24;
-      const extension = punch ? Math.max(0, Math.min(1, (attackProgress - .22) / .20, ( .66 - attackProgress) / .12)) : 0;
-      const kickLift = kick ? Math.max(0, Math.min(1, (attackProgress - .12) / .18, ( .70 - attackProgress) / .17)) : 0;
-      const squashX = 1 + landing * .16, squashY = (rising ? 1.08 : falling ? .96 : 1) - landing * .13;
-      const stride = moving ? gait * 14 : 0;
-      ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.face * squashX, squashY);
-      if (f.doubleJumpTime > 0) {
-        const t = 1 - f.doubleJumpTime / .34;
-        ctx.rotate(Math.sin(t * Math.PI * 2) * .24);
-      } else if (moving) ctx.rotate(-.045);
-      ctx.shadowColor = color; ctx.shadowBlur = 18; ctx.globalAlpha = .24;
-      ctx.beginPath(); ctx.ellipse(0, 2, 34 + landing * 7, 7 - landing * 2, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+      const extension = punch ? Math.min(ease((attackProgress - .18) / .20), ease((.70 - attackProgress) / .16)) : 0;
+      const kickLift = kick ? Math.min(ease((attackProgress - .12) / .19), ease((.73 - attackProgress) / .18)) : 0;
+      const anticipation = punch && attackProgress < .18;
+      const stride = moving ? gait * 17 : 0;
+      const bob = moving ? Math.abs(Math.sin(f.walk * 2)) * 3.5 : idle;
+      const squashX = 1 + landing * .17;
+      const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) - landing * .14;
+      const lean = moving ? .065 : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
+
+      ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX, squashY); ctx.rotate(lean);
+      ctx.shadowColor = color; ctx.shadowBlur = 18; ctx.globalAlpha = .23;
+      ctx.beginPath(); ctx.ellipse(0, 2, 34 + landing * 9, 7 - landing * 2, 0, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
       ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+
       if (!f.ground && Math.abs(f.vy) > 190) {
-        ctx.globalAlpha = .18; line(-17, -83, -31, -70, 2, color); line(17, -96, 31, -83, 2, color); ctx.globalAlpha = 1;
+        const trail = clamp(Math.abs(f.vy) / 650) * .22;
+        ctx.globalAlpha = trail; line(-17, -83, -35, -68, 2, color); line(17, -96, 35, -80, 2, color); ctx.globalAlpha = 1;
       }
       if (f.doubleJumpTime > 0) {
         const t = 1 - f.doubleJumpTime / .34;
         ctx.globalAlpha = Math.max(0, f.doubleJumpTime / .34) * .65; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(0, -68, 24 + t * 31, 12 + t * 15, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
-      const sy = -89, hy = -49;
+
+      const sy = -89, hy = -49 + landing * 5;
       let backKnee, backFoot, frontKnee, frontFoot;
-      if (rising) { backKnee = [-14, -27]; backFoot = [-24, -18]; frontKnee = [14, -32]; frontFoot = [25, -22]; }
-      else if (falling) { backKnee = [-20, -20]; backFoot = [-33, -5]; frontKnee = [15, -12]; frontFoot = [31, -27]; }
-      else { backKnee = [-9 + stride, -5]; backFoot = [-15 + stride, -2]; frontKnee = [12 - stride, -5]; frontFoot = [19 - stride, -2]; }
-      if (kick && kickLift > .08) { frontKnee = [12 + kickLift * 12, -38 - kickLift * 9]; frontFoot = [22 + kickLift * 49, -42 - kickLift * 18]; }
+      if (rising) {
+        backKnee = [-14 - rise * 3, -27 - rise * 5]; backFoot = [-24, -18 - rise * 8];
+        frontKnee = [14 + rise * 2, -32 - rise * 4]; frontFoot = [25, -22 - rise * 9];
+      } else if (falling) {
+        backKnee = [-20 - fall * 4, -20 + fall * 7]; backFoot = [-33 - fall * 4, -5];
+        frontKnee = [15 + fall * 5, -12 - fall * 5]; frontFoot = [31 + fall * 3, -27 - fall * 3];
+      } else {
+        backKnee = [-9 + stride, -5 - Math.max(0, -gait) * 7 - landing * 15];
+        backFoot = [-15 + stride * 1.25, -2 - landing * 2];
+        frontKnee = [12 - stride, -5 - Math.max(0, gait) * 7 - landing * 15];
+        frontFoot = [19 - stride * 1.25, -2 - landing * 2];
+      }
+      if (kickLift > .06) {
+        frontKnee = [12 + kickLift * 14, -34 - kickLift * 10];
+        frontFoot = [23 + kickLift * 54, -39 - kickLift * 22];
+      }
       line(-4, hy, backKnee[0], backKnee[1], 7, color); line(backKnee[0], backKnee[1], backFoot[0], backFoot[1], 5, color);
       line(4, hy, frontKnee[0], frontKnee[1], 7, color); line(frontKnee[0], frontKnee[1], frontFoot[0], frontFoot[1], 5, color);
       line(0, sy, 0, hy, 8, color);
 
       let leftElbow, leftHand, rightElbow, rightHand;
-      if (rising) { leftElbow = [-15, -111]; leftHand = [-25, -126]; rightElbow = [16, -106]; rightHand = [29, -121]; }
-      else if (falling) { leftElbow = [-21, -79]; leftHand = [-34, -64]; rightElbow = [21, -83]; rightHand = [37, -73]; }
-      else if (f.guard) { leftElbow = [-10, -85]; leftHand = [-4, -105]; rightElbow = [14, -84]; rightHand = [8, -106]; }
-      else { leftElbow = [-14, -76 + gait * 5]; leftHand = [-22, -62 + gait * 8]; rightElbow = [13, -75 - gait * 5]; rightHand = [21, -61 - gait * 8]; }
-      if (anticipation) { rightElbow = [18, -71]; rightHand = [29, -83]; }
-      if (extension > 0) { rightElbow = [14 + extension * 8, -82]; rightHand = [22 + extension * 46, -82 - extension * 4]; }
-      if (kick && kickLift > .08) { rightElbow = [18, -79]; rightHand = [28, -67]; }
+      if (rising) {
+        leftElbow = [-15 - rise * 3, -105 - rise * 8]; leftHand = [-27 - rise * 5, -119 - rise * 10];
+        rightElbow = [16 + rise * 4, -108 - rise * 9]; rightHand = [29 + rise * 4, -122 - rise * 11];
+      } else if (falling) {
+        leftElbow = [-21 - fall * 7, -79 + fall * 8]; leftHand = [-34 - fall * 9, -64 + fall * 10];
+        rightElbow = [21 + fall * 7, -83 + fall * 5]; rightHand = [37 + fall * 9, -73 + fall * 8];
+      } else if (f.guard) {
+        leftElbow = [-10, -85]; leftHand = [-4, -105]; rightElbow = [14, -84]; rightHand = [8, -106];
+      } else {
+        leftElbow = [-14 - gait * 8, -76 + gait * 7]; leftHand = [-22 - gait * 12, -62 + gait * 10];
+        rightElbow = [13 + gait * 8, -75 - gait * 7]; rightHand = [21 + gait * 12, -61 - gait * 10];
+      }
+      if (anticipation) { rightElbow = [18, -70]; rightHand = [30, -82]; leftHand = [-24, -62]; }
+      if (extension > 0) {
+        rightElbow = [14 + extension * 9, -82 - extension * 2];
+        rightHand = [22 + extension * 48, -82 - extension * 6];
+        leftElbow = [-16, -75]; leftHand = [-25, -62];
+      }
+      if (kickLift > .06) { rightElbow = [18, -78]; rightHand = [30, -65]; leftElbow = [-15, -72]; leftHand = [-27, -60]; }
       line(0, sy, leftElbow[0], leftElbow[1], 6, color); line(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
       line(0, sy, rightElbow[0], rightElbow[1], 6, color); line(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
-      ctx.beginPath(); ctx.arc(0, -117, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
-      ctx.beginPath(); ctx.arc(4, -118, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 9; ctx.fill(); ctx.restore();
+
+      const headY = -117 - rise * 2 + fall * 2;
+      ctx.beginPath(); ctx.arc(0, headY, 14, 0, Math.PI * 2); ctx.fillStyle = "#11131b"; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = color; ctx.stroke();
+      ctx.beginPath(); ctx.arc(4, headY - 1, 3, 0, Math.PI * 2); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 9; ctx.fill(); ctx.restore();
     }
     function draw() {
       ctx.clearRect(0, 0, W, H);
