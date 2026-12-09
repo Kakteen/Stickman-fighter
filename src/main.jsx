@@ -237,6 +237,11 @@ function App() {
     }
     function drawFighter(f) {
       const color = f.flash > 0 ? "#fff" : fighterColor(f);
+      const outlined = f.colorIndex === 15;
+      const figureLine = (x1, y1, x2, y2, width, strokeColor) => {
+        if (outlined) line(x1, y1, x2, y2, width + 1.8, "#F9FFFE");
+        line(x1, y1, x2, y2, width, strokeColor);
+      };
       const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
       const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
       const moving = f.ground && Math.abs(f.vx) > 8;
@@ -267,7 +272,7 @@ function App() {
 
       if (!f.ground && Math.abs(f.vy) > 190) {
         const trail = clamp(Math.abs(f.vy) / 650) * .22;
-        ctx.globalAlpha = trail; line(-17, -83, -35, -68, 2, color); line(17, -96, 35, -80, 2, color); ctx.globalAlpha = 1;
+        ctx.globalAlpha = trail; figureLine(-17, -83, -35, -68, 2, color); figureLine(17, -96, 35, -80, 2, color); ctx.globalAlpha = 1;
       }
       if (f.doubleJumpTime > 0) {
         const t = 1 - f.doubleJumpTime / .34;
@@ -300,9 +305,9 @@ function App() {
         frontKnee = [12 + kickLift * 14, -34 - kickLift * 10];
         frontFoot = [23 + kickLift * 54, -39 - kickLift * 22];
       }
-      line(-4, hy, backKnee[0], backKnee[1], 7, color); line(backKnee[0], backKnee[1], backFoot[0], backFoot[1], 5, color);
-      line(4, hy, frontKnee[0], frontKnee[1], 7, color); line(frontKnee[0], frontKnee[1], frontFoot[0], frontFoot[1], 5, color);
-      line(0, sy, 0, hy, 8, color);
+      figureLine(-4, hy, backKnee[0], backKnee[1], 7, color); figureLine(backKnee[0], backKnee[1], backFoot[0], backFoot[1], 5, color);
+      figureLine(4, hy, frontKnee[0], frontKnee[1], 7, color); figureLine(frontKnee[0], frontKnee[1], frontFoot[0], frontFoot[1], 5, color);
+      figureLine(0, sy, 0, hy, 8, color);
 
       let leftElbow, leftHand, rightElbow, rightHand;
       if (takeoff) {
@@ -327,8 +332,8 @@ function App() {
         leftElbow = [-16, -75]; leftHand = [-25, -62];
       }
       if (kickLift > .06) { rightElbow = [18, -78]; rightHand = [30, -65]; leftElbow = [-15, -72]; leftHand = [-27, -60]; }
-      line(0, sy, leftElbow[0], leftElbow[1], 6, color); line(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
-      line(0, sy, rightElbow[0], rightElbow[1], 6, color); line(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
+      figureLine(0, sy, leftElbow[0], leftElbow[1], 6, color); figureLine(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
+      figureLine(0, sy, rightElbow[0], rightElbow[1], 6, color); figureLine(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
 
       const headY = -117 - rise * 2 + fall * 2;
       const headGradient = ctx.createRadialGradient(-6, headY - 7, 1, 0, headY, 19);
@@ -337,6 +342,10 @@ function App() {
       ctx.shadowColor = color; ctx.shadowBlur = 13;
       ctx.beginPath(); ctx.arc(0, headY, 19, 0, Math.PI * 2); ctx.fillStyle = headGradient; ctx.fill();
       ctx.shadowBlur = 0;
+      if (outlined) {
+        ctx.beginPath(); ctx.arc(0, headY, 19, 0, Math.PI * 2);
+        ctx.lineWidth = 1.6; ctx.strokeStyle = "#F9FFFE"; ctx.stroke();
+      }
       ctx.beginPath(); ctx.ellipse(-6, headY - 7, 4.5, 2.5, -.55, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(255,255,255,.48)"; ctx.fill(); ctx.restore();
     }
