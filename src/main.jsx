@@ -15,10 +15,28 @@ const platforms = [
   { x: 100, y: 360, w: 240, h: 20 }, { x: 780, y: 360, w: 240, h: 20 },
   { x: 1460, y: 360, w: 240, h: 20 }, { x: 2140, y: 360, w: 240, h: 20 },
 ];
-const controls = [
+const DEFAULT_CONTROLS = [
   { left: "a", right: "d", jump: "w", punch: "f", kick: "g", crouch: "s" },
   { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", crouch: "arrowdown" },
 ];
+const controlActions = [
+  { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },
+  { key: "jump", label: "Springen" }, { key: "punch", label: "Schlagen" },
+  { key: "kick", label: "Treten" }, { key: "crouch", label: "Ducken" },
+];
+const formatBinding = key => ({ arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓", " ": "LEERTASTE" }[key] ?? key.toUpperCase());
+const cloneDefaultControls = () => DEFAULT_CONTROLS.map(player => ({ ...player }));
+function loadControlBindings() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem("stickman-fighter-controls"));
+    if (Array.isArray(saved) && saved.length === 2) {
+      return DEFAULT_CONTROLS.map((defaults, player) => Object.fromEntries(
+        Object.keys(defaults).map(action => [action, typeof saved[player]?.[action] === "string" ? saved[player][action] : defaults[action]])
+      ));
+    }
+  } catch {}
+  return cloneDefaultControls();
+}
 const minecraftColors = [
   { name: "Weiß", hex: "#F9FFFE" }, { name: "Orange", hex: "#F9801D" },
   { name: "Magenta", hex: "#C74EBD" }, { name: "Hellblau", hex: "#3AB3DA" },
@@ -39,8 +57,8 @@ const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndic
   fighters: [createFighter(0, 320, colorIndices[0], names[0]), createFighter(1, 2240, colorIndices[1], names[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
-const inputFor = (keys, i) => {
-  const c = controls[i];
+const inputFor = (keys, i, bindings) => {
+  const c = bindings[i];
   return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
 };
 
@@ -50,10 +68,33 @@ function App() {
   const advanceRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
   const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [colorPlayer, setColorPlayer] = useState(0);
+  const [controlBindings, setControlBindings] = useState(loadControlBindings);
+  const controlBindingsRef = useRef(controlBindings);
+  const [settingsPlayer, setSettingsPlayer] = useState(0), [bindingCapture, setBindingCapture] = useState(null);
+  const bindingCaptureRef = useRef(null);
+  const [settingsMessage, setSettingsMessage] = useState("");
   const [playerName, setPlayerName] = useState("");
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
   const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true });
 
+  const saveControls = next => {
+    controlBindingsRef.current = next;
+    setControlBindings(next);
+    try { window.localStorage.setItem("stickman-fighter-controls", JSON.stringify(next)); } catch {}
+  };
+  const beginBindingCapture = (player, action) => {
+    keys.current.clear();
+    bindingCaptureRef.current = { player, action };
+    setBindingCapture({ player, action });
+    setSettingsMessage("Taste drücken · Esc bricht ab");
+  };
+  const resetControls = () => {
+    bindingCaptureRef.current = null; setBindingCapture(null);
+    const defaults = cloneDefaultControls(); saveControls(defaults); setSettingsMessage("Standardsteuerung wiederhergestellt.");
+  };
+  const closeSettings = () => {
+    bindingCaptureRef.current = null; setBindingCapture(null); setSettingsMessage(""); setScreen("menu");
+  };
   const publishHud = () => {
     const w = world.current;
     setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing });
@@ -147,6 +188,26 @@ function App() {
   useEffect(() => {
     const down = e => {
       const k = e.key.toLowerCase();
+      const capture = bindingCaptureRef.current;
+      if (capture) {
+        e.preventDefault(); e.stopPropagation();
+        if (k === "escape") {
+          bindingCaptureRef.current = null; setBindingCapture(null); setSettingsMessage("Änderung abgebrochen.");
+          return;
+        }
+        const used = controlBindingsRef.current.some((playerBindings, player) =>
+          Object.entries(playerBindings).some(([action, value]) => value === k && (player !== capture.player || action !== capture.action))
+        );
+        if (used) setSettingsMessage("Diese Taste ist bereits belegt.");
+        else {
+          const next = controlBindingsRef.current.map((playerBindings, player) =>
+            player === capture.player ? { ...playerBindings, [capture.action]: k } : playerBindings
+          );
+          saveControls(next); setSettingsMessage("Steuerung gespeichert.");
+        }
+        bindingCaptureRef.current = null; setBindingCapture(null);
+        return;
+      }
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(k)) e.preventDefault();
       keys.current.add(k);
     };
@@ -392,10 +453,10 @@ function App() {
       const dt = Math.min(.033, (now - last) / 1000 || 0); last = now;
       const currentMode = mode.current;
       if (screen === "game" && (currentMode === "local" || currentMode === "host")) {
-        const local = inputFor(keys.current, 0), remote = currentMode === "local" ? inputFor(keys.current, 1) : remoteInput.current;
+        const local = inputFor(keys.current, 0, controlBindingsRef.current), remote = currentMode === "local" ? inputFor(keys.current, 1, controlBindingsRef.current) : remoteInput.current;
         step(dt, [local, remote]);
       } else if (screen === "game" && currentMode === "guest") {
-        connection.current?.send({ type: "input", input: inputFor(keys.current, 1) });
+        connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
       }
       if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
         const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver } }); lastNet = now;
@@ -426,7 +487,7 @@ function App() {
         {screen === "menu" && <div className="overlay"><div className="modal">
           <div className="eyebrow">STICKMAN DUELL · 2D · GROSSE ARENA</div><h1>ARE YOU<br/>READY?</h1>
           <p>Eine doppelt so große Neon-Arena mit 16 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
-          <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button><button className="secondary color-menu-button" onClick={() => setScreen("colors")}>FARBEN WÄHLEN</button></div>
+          <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button><button className="secondary color-menu-button" onClick={() => setScreen("colors")}>FARBEN WÄHLEN</button><button className="secondary settings-menu-button" onClick={() => setScreen("settings")}>EINSTELLUNGEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
             <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" aria-label="Dein Spielername" /></label>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
@@ -434,7 +495,30 @@ function App() {
             <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="6-stelliger Zahlencode" aria-label="6-stelliger Zahlencode" /><button className="secondary" onClick={joinGame}>BEITRETEN</button></div>
             <div className="status">{status}</div>
           </div>
-          <div className="controls-intro"><b>NEON</b> A/D bewegen · W Doppelsprung · F Schlag · G Tritt · S Ducken<br/><b>RIOT</b> ←/→ bewegen · ↑ Doppelsprung · 1 Schlag · 2 Tritt · ↓ Ducken</div>
+          <div className="controls-intro"><b>NEON</b> {formatBinding(controlBindings[0].left)}/{formatBinding(controlBindings[0].right)} bewegen · {formatBinding(controlBindings[0].jump)} springen · {formatBinding(controlBindings[0].punch)} Schlag · {formatBinding(controlBindings[0].kick)} Tritt · {formatBinding(controlBindings[0].crouch)} ducken<br/><b>RIOT</b> {formatBinding(controlBindings[1].left)}/{formatBinding(controlBindings[1].right)} bewegen · {formatBinding(controlBindings[1].jump)} springen · {formatBinding(controlBindings[1].punch)} Schlag · {formatBinding(controlBindings[1].kick)} Tritt · {formatBinding(controlBindings[1].crouch)} ducken</div>
+        </div></div>}
+        {screen === "settings" && <div className="overlay"><div className="modal settings-modal">
+          <div className="eyebrow">EINSTELLUNGEN · SEKTOR 1</div><h2 className="settings-title">STEUERUNG</h2>
+          <p>Wähle einen Spieler und klicke auf eine Taste, um sie neu zu belegen. Doppelte Tastenbelegungen sind nicht möglich.</p>
+          <div className="settings-player-tabs">
+            {[0, 1].map(player => <button key={player} className={settingsPlayer === player ? "settings-player-tab active" : "settings-player-tab"} onClick={() => { bindingCaptureRef.current = null; setBindingCapture(null); setSettingsPlayer(player); setSettingsMessage(""); }}>
+              SPIELER {player + 1}
+            </button>)}
+          </div>
+          <div className="keybind-grid">
+            {controlActions.map(action => {
+              const waiting = bindingCapture?.player === settingsPlayer && bindingCapture?.action === action.key;
+              return <div className="keybind-row" key={action.key}>
+                <span>{action.label}</span>
+                <button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(settingsPlayer, action.key)} aria-label={action.label + " neu belegen"}>
+                  {waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[settingsPlayer][action.key])}
+                </button>
+              </div>;
+            })}
+          </div>
+          <div className="settings-message">{settingsMessage || "Steuerung wird auf diesem Gerät gespeichert."}</div>
+          <div className="settings-future"><span>WEITERE SEKTOREN</span><strong>FOLGEN SPÄTER</strong></div>
+          <div className="settings-actions"><button className="secondary" onClick={resetControls}>ZURÜCKSETZEN</button><button className="primary" onClick={closeSettings}>ZURÜCK</button></div>
         </div></div>}
         {screen === "colors" && <div className="overlay"><div className="modal color-modal">
           <div className="eyebrow">MINECRAFT · 16 FARBEN</div><h2 className="color-title">FARBE WÄHLEN</h2>
@@ -451,9 +535,9 @@ function App() {
           </div>
           <div className="color-picker-actions"><button className="primary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
         </div></div>}
-        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><button className="primary" onClick={continueRound}>{hud.matchOver ? "REVANCHE" : "WEITERKÄMPFEN"} →</button></div></div>}
+        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><div className="round-actions"><button className="primary" onClick={continueRound}>{hud.matchOver ? "REVANCHE" : "WEITERKÄMPFEN"} →</button><button className="secondary" onClick={disconnect}>HAUPTMENÜ</button></div></div></div>}
       </div>
-      <div className="bottom"><div className="controls"><b>A</b><b>D</b> BEWEGEN · <b>W</b> SPRINGEN<br/><b>F</b> SCHLAG · <b>G</b> TRITT · <b>S</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right"><b>←</b><b>→</b> BEWEGEN · <b>↑</b> SPRINGEN<br/><b>1</b> SCHLAG · <b>2</b> TRITT · <b>↓</b> DUCKEN</div><button className="reset" onClick={disconnect}>↻ ZUM MENÜ</button></div>
+      <div className="bottom"><div className="controls"><b>{formatBinding(controlBindings[0].left)}</b><b>{formatBinding(controlBindings[0].right)}</b> BEWEGEN · <b>{formatBinding(controlBindings[0].jump)}</b> SPRINGEN<br/><b>{formatBinding(controlBindings[0].punch)}</b> SCHLAG · <b>{formatBinding(controlBindings[0].kick)}</b> TRITT · <b>{formatBinding(controlBindings[0].crouch)}</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right"><b>{formatBinding(controlBindings[1].left)}</b><b>{formatBinding(controlBindings[1].right)}</b> BEWEGEN · <b>{formatBinding(controlBindings[1].jump)}</b> SPRINGEN<br/><b>{formatBinding(controlBindings[1].punch)}</b> SCHLAG · <b>{formatBinding(controlBindings[1].kick)}</b> TRITT · <b>{formatBinding(controlBindings[1].crouch)}</b> DUCKEN</div><button className="reset" onClick={disconnect}>↻ ZUM MENÜ</button></div>
     </section>
     <footer className="footer"><span>STICKMAN FIGHTER — LOCAL ARENA</span><span>NO DOWNLOAD · JUST FIGHT</span></footer>
   </main>;
