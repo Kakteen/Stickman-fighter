@@ -30,11 +30,13 @@ const minecraftColors = [
   { name: "Rot", hex: "#B02E26" }, { name: "Schwarz", hex: "#1D1D21" },
 ];
 const defaultColorIndices = [5, 14];
+const defaultPlayerNames = ["NEON", "RIOT"];
+const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
 const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i]) => ({ i, colorIndex, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
-const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices) => ({
-  fighters: [createFighter(0, 320, colorIndices[0]), createFighter(1, 2240, colorIndices[1])], scores: [...scores], round, elapsed: 0,
+const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
+const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames) => ({
+  fighters: [createFighter(0, 320, colorIndices[0], names[0]), createFighter(1, 2240, colorIndices[1], names[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
 const inputFor = (keys, i) => {
@@ -48,6 +50,7 @@ function App() {
   const advanceRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
   const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [colorPlayer, setColorPlayer] = useState(0);
+  const [playerName, setPlayerName] = useState("");
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
   const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true });
 
@@ -59,13 +62,16 @@ function App() {
     if (mode.current === "guest") { connection.current?.send({ type: "next" }); return; }
     const w = world.current, scores = [...w.scores], round = w.matchOver ? 1 : w.round + 1;
     const colorIndices = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
-    world.current = freshWorld(w.matchOver ? [0, 0] : scores, round, colorIndices);
+    const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
+    world.current = freshWorld(w.matchOver ? [0, 0] : scores, round, colorIndices, names);
     publishHud();
   };
   advanceRef.current = advance;
 
   function hostGame() {
     setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …");
+    const hostName = normalizePlayerName(playerName, "Spieler 1");
+    let remoteName = "Spieler 2";
     let remoteColorIndex = selectedColors[1];
     let attempts = 0;
     const startHost = () => {
@@ -76,12 +82,13 @@ function App() {
         p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner"); });
         p.on("connection", conn => {
           connection.current = conn;
-          conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex]); publishHud(); });
+          conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]); publishHud(); });
           conn.on("data", data => {
             if (data?.type === "input") remoteInput.current = data.input;
-            if (data?.type === "color" && Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) {
-              remoteColorIndex = data.colorIndex;
-              if (world.current.fighters[1]) { world.current.fighters[1].colorIndex = remoteColorIndex; publishHud(); }
+            if (data?.type === "profile") {
+              remoteName = normalizePlayerName(data.name, "Spieler 2");
+              if (Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) remoteColorIndex = data.colorIndex;
+              if (world.current.fighters[1]) { world.current.fighters[1].name = remoteName; world.current.fighters[1].colorIndex = remoteColorIndex; publishHud(); }
             }
             if (data?.type === "next") advanceRef.current();
           });
@@ -113,7 +120,7 @@ function App() {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
         const conn = p.connect(code, { reliable: true }); connection.current = conn;
-        conn.on("open", () => { conn.send({ type: "color", colorIndex: selectedColors[1] }); setStatus("Verbunden"); setScreen("game"); });
+        conn.on("open", () => { conn.send({ type: "profile", colorIndex: selectedColors[1], name: normalizePlayerName(playerName, "Spieler 2") }); setStatus("Verbunden"); setScreen("game"); });
         conn.on("data", data => {
           if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
         });
@@ -348,6 +355,15 @@ function App() {
       }
       ctx.beginPath(); ctx.ellipse(-6, headY - 7, 4.5, 2.5, -.55, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(255,255,255,.48)"; ctx.fill(); ctx.restore();
+
+      const label = normalizePlayerName(f.name, defaultPlayerNames[f.i]);
+      ctx.save(); ctx.font = "22px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const labelWidth = Math.min(360, ctx.measureText(label).width + 20);
+      const labelY = f.y + bob + (headY - 19) * squashY * 1.5 - 16;
+      ctx.globalAlpha = .9; ctx.fillStyle = "#10121b"; ctx.fillRect(f.x - labelWidth / 2, labelY - 14, labelWidth, 28);
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.strokeRect(f.x - labelWidth / 2, labelY - 14, labelWidth, 28);
+      ctx.globalAlpha = 1; ctx.fillStyle = "#f3f1e9"; ctx.shadowColor = "#000"; ctx.shadowBlur = 5;
+      ctx.fillText(label, f.x, labelY, 340); ctx.restore();
     }
     function draw() {
       ctx.clearRect(0, 0, W, H);
@@ -412,6 +428,7 @@ function App() {
           <p>Eine doppelt so große Neon-Arena mit 16 klar verteilten Plattformen. Jede Plattform ist per Einzelsprung erreichbar; der Doppelsprung bleibt als Extra. Kämpfe lokal oder online per Raumcode.</p>
           <div className="menu-actions"><button className="primary" onClick={localGame}>LOKAL SPIELEN</button><button className="secondary color-menu-button" onClick={() => setScreen("colors")}>FARBEN WÄHLEN</button></div>
           <div className="online-box"><div className="online-title">ONLINE 1 VS 1</div>
+            <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" aria-label="Dein Spielername" /></label>
             <button className="secondary" onClick={hostGame}>RAUM ERSTELLEN</button>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
             <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="6-stelliger Zahlencode" aria-label="6-stelliger Zahlencode" /><button className="secondary" onClick={joinGame}>BEITRETEN</button></div>
