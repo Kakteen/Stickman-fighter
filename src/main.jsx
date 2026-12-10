@@ -144,12 +144,12 @@ function App() {
   }
   function setReady(player, ready) {
     const next = [...readyRef.current]; next[player] = ready; readyRef.current = next; setReadyFlags(next);
-    if (mode.current === "guest") connection.current?.send({ type: "ready-state", player, ready });
+    connection.current?.send({ type: "ready-state", player, ready });
     if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
   }
   function voteForRematch(player) {
     const next = [...rematchRef.current]; next[player] = true; rematchRef.current = next; setRematchVotes(next);
-    if (mode.current === "guest") connection.current?.send({ type: "rematch-vote", player });
+    connection.current?.send({ type: "rematch-vote", player });
     if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
   }
   function hostGame() {
