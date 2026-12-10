@@ -41,6 +41,7 @@ const controlActions = [
 ];
 const movementActions = controlActions.filter(action => ["left", "right", "jump", "crouch"].includes(action.key));
 const attackActions = controlActions.filter(action => ["punch", "kick"].includes(action.key));
+const formatCooldown = value => Math.max(0.1, Math.ceil(value * 10) / 10).toFixed(1);
 const formatBinding = key => ({ arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓", " ": "LEERTASTE" }[key] ?? key.toUpperCase());
 const cloneDefaultControls = () => DEFAULT_CONTROLS.map(player => ({ ...player }));
 function loadControlBindings() {
@@ -69,7 +70,7 @@ const defaultPlayerNames = ["NEON", "RIOT"];
 const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
 const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames) => ({
   fighters: [createFighter(0, 320, colorIndices[0], names[0]), createFighter(1, 2240, colorIndices[1], names[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
@@ -98,7 +99,7 @@ function App() {
   const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
   const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
-  const [hud, setHud] = useState({ hp: [200, 200], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, names: defaultPlayerNames });
+  const [hud, setHud] = useState({ hp: [200, 200], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, names: defaultPlayerNames, attackCooldowns: [{ punch: 0, kick: 0 }, { punch: 0, kick: 0 }] });
 
   const saveControls = next => {
     controlBindingsRef.current = next;
@@ -126,7 +127,7 @@ function App() {
   };
   const publishHud = () => {
     const w = world.current;
-    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]) });
+    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]), attackCooldowns: w.fighters.map(f => ({ punch: f.punchCooldown ?? 0, kick: f.kickCooldown ?? 0 })) });
   };
   const advance = () => {
     if (mode.current === "guest") { connection.current?.send({ type: "next" }); return; }
@@ -286,7 +287,7 @@ function App() {
     const backgroundCanvas = document.createElement("canvas"), backgroundCtx = backgroundCanvas.getContext("2d", { alpha: false });
     let renderScaleX = 1, renderScaleY = 1, resizeObserver = null;
     let raf, last = performance.now(), lastNet = 0, lastHud = 0;
-    function attack(f, type) { if (f.attackTime > 0) return; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
+    function attack(f, type) { const cooldownKey = type === "punch" ? "punchCooldown" : "kickCooldown"; if (f.attackTime > 0 || f[cooldownKey] > 0) return; f[cooldownKey] = type === "punch" ? .5 : 1.5; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
     function finish(winner) {
       const w = world.current; if (!w.playing) return;
       w.playing = false; w.result = winner; w.scores[winner]++; w.matchOver = w.scores[winner] >= 2;
@@ -347,7 +348,7 @@ function App() {
         f.crouchAmount += ((f.crouch ? 1 : 0) - f.crouchAmount) * Math.min(1, dt * 16);
         f.vx = move * (f.crouch ? 135 : 330);
         if (move) f.walk += dt * 10;
-        f.landTime = Math.max(0, f.landTime - dt);
+        f.landTime = Math.max(0, f.landTime - dt);\n        f.punchCooldown = Math.max(0, f.punchCooldown - dt);\n        f.kickCooldown = Math.max(0, f.kickCooldown - dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
         if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
@@ -596,9 +597,9 @@ function App() {
     <header className="topline"><div className={screen === "menu" ? "brand brand-hidden" : "brand"}>STICK<span>MAN</span> FIGHTER</div><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
     <section className="cabinet">
       {screen === "game" ? <div className="hud">
-        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="attack-hints"><div className="attack-hint" title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[0].punch)}</kbd></div><div className="attack-hint" title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[0].kick)}</kbd></div></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
+        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[0]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[0].punch)}</kbd>{hud.attackCooldowns?.[0]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].punch)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[0].kick)}</kbd>{hud.attackCooldowns?.[0]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kick)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
         <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div></div>
-        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: Math.min(100, hud.hp[1] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="attack-hints"><div className="attack-hint" title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[1].punch)}</kbd></div><div className="attack-hint" title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[1].kick)}</kbd></div></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
+        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: Math.min(100, hud.hp[1] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[1]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[1].punch)}</kbd>{hud.attackCooldowns?.[1]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].punch)}s</span>}</div><div className={hud.attackCooldowns?.[1]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[1].kick)}</kbd>{hud.attackCooldowns?.[1]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].kick)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
       </div> : screen === "menu" ? <div className="menu-title"><span>STICKMAN</span> FIGHTER</div> : null}
       <div className="stage"><canvas ref={canvasRef} width={W} height={H} />
         {screen !== "game" && <div className="overlay"><div className={"modal menu-modal " + (screen === "menu" ? "main-menu-modal" : screen === "localMenu" ? "local-menu-modal" : "")}>
