@@ -333,7 +333,7 @@ function App() {
       }
     }
     let particles = [], hitEffectId = 0, lastHitEffectId = 0;
-    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0, crouch: 0, duckPulse: 0, duckRoll: .25, duckCycle: 4, playerPunches: 0, lastPlayerAttack: null };
+    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0, crouch: 0, duckPulse: 0, duckRoll: 1, duckCycle: 4, playerPunches: 0, lastPlayerAttack: null };
     function starBurst(x, y, color) {
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
@@ -361,27 +361,55 @@ function App() {
         schwer: { reaction: .18, attackWaitMultiplier: 1, preferred: 104, punchRange: 138, kickRange: 165, attackChance: .98, jumpChance: .68 },
       }[botDifficulty] || { reaction: .40, attackWaitMultiplier: 1.5, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 };
       const bot = world.current.fighters[1], player = world.current.fighters[0];
+      const dx = player.x - bot.x, distance = Math.abs(dx), direction = Math.sign(dx);
+      const fleeing = bot.hp <= 60 && distance < 900;
       botBrain.think -= dt; botBrain.attackWait = Math.max(0, botBrain.attackWait - dt);
       if (botBrain.think <= 0) {
         botBrain.think = settings.reaction * (.78 + Math.random() * .44);
-        const dx = player.x - bot.x, distance = Math.abs(dx), direction = Math.sign(dx);
-        const fleeing = bot.hp <= 60 && distance < 900;
         botBrain.move = fleeing
           ? (direction ? -direction : (bot.x > W / 2 ? 1 : -1))
           : distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
-        if (player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
-        if (fleeing && arenaChoice === 0 && bot.ground && bot.jumps === 0) {
-          const retreatDirection = direction ? -direction : (bot.x > W / 2 ? 1 : -1);
-          const retreatPlatform = activePlatforms.some(p => {
-            const ahead = retreatDirection > 0 ? p.x - bot.x : bot.x - (p.x + p.w);
-            return ahead > 30 && ahead < 380 && p.y < bot.y - 35 && p.y >= bot.y - 320;
-          });
-          if (retreatPlatform) botBrain.jump = .07;
+
+        if (fleeing && arenaChoice === 0 && activePlatforms.length) {
+          const highestY = Math.min(...activePlatforms.map(p => p.y));
+          const playerOnTopLayer = player.ground && Math.abs(player.y - highestY) < 24 &&
+            activePlatforms.some(p => p.y === highestY && player.x + 36 > p.x && player.x - 36 < p.x + p.w);
+          const climb = !playerOnTopLayer;
+          let nextY = null;
+          if (climb) {
+            const higherLevels = [...new Set(activePlatforms.map(p => p.y))]
+              .filter(y => y < bot.y - 35 && y >= bot.y - 330).sort((a, b) => a - b);
+            if (higherLevels.length) nextY = higherLevels[0];
+            else if (bot.y > highestY + 25) nextY = highestY;
+            else nextY = highestY;
+          } else {
+            const lowerLevels = [...new Set(activePlatforms.map(p => p.y))]
+              .filter(y => y > bot.y + 35 && y <= bot.y + 330).sort((a, b) => a - b);
+            if (lowerLevels.length) nextY = lowerLevels[0];
+          }
+
+          if (nextY !== null) {
+            const row = activePlatforms.filter(p => p.y === nextY);
+            const target = row.sort((a, b) => {
+              const ax = a.x + a.w / 2, bx = b.x + b.w / 2;
+              const threatPenalty = center => Math.max(0, 620 - Math.abs(center - player.x)) * 1.1;
+              return Math.abs(ax - bot.x) + threatPenalty(ax) - (Math.abs(bx - bot.x) + threatPenalty(bx));
+            })[0];
+            const targetX = target.x + target.w / 2;
+            botBrain.move = Math.sign(targetX - bot.x) || (direction ? -direction : (bot.x > W / 2 ? 1 : -1));
+            if (climb && bot.ground && bot.jumps === 0 && nextY < bot.y - 35 && Math.abs(targetX - bot.x) < 470) botBrain.jump = .07;
+          } else if (!climb) {
+            const groundExitX = player.x < W / 2 ? W - 150 : 150;
+            botBrain.move = Math.sign(groundExitX - bot.x) || (direction ? -direction : (bot.x > W / 2 ? 1 : -1));
+          }
         }
+
+        if (!fleeing && player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
         const mayAttack = !fleeing || distance < 100;
         if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 3 * settings.attackWaitMultiplier; }
         else if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = 1 * settings.attackWaitMultiplier; }
       }
+
       const playerAttack = player.attackTime > 0 ? player.attack : null;
       if (playerAttack !== botBrain.lastPlayerAttack) {
         if (playerAttack === "punch") {
@@ -395,8 +423,8 @@ function App() {
       if (botDifficulty === "leicht") {
         botBrain.duckRoll -= dt;
         if (botBrain.duckRoll <= 0) {
-          botBrain.duckRoll = .25;
-          if (Math.random() < .3) botBrain.duckPulse = Math.max(botBrain.duckPulse, .25);
+          botBrain.duckRoll = 1;
+          if (Math.random() < .1) botBrain.duckPulse = Math.max(botBrain.duckPulse, 1);
         }
         crouch = botBrain.duckPulse > 0;
       } else if (botDifficulty === "mittel") {
@@ -409,6 +437,7 @@ function App() {
       } else {
         crouch = bot.punchCooldown <= 0 && (bot.kickCooldown > 0 || botBrain.duckPulse > 0);
       }
+      if (fleeing) crouch = false;
       const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch };
       botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt);
       return input;
@@ -460,7 +489,7 @@ function App() {
         if (f.damageFreeTime >= 7 && f.hp < 200) f.hp = Math.min(200, f.hp + 10 * dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
-        if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
+        if (cur.jump && !prev.jump && !f.crouch && (f.ground || f.jumps < 2)) {
           const secondJump = f.jumps === 1;
           f.vy = secondJump ? -780 : -900; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0; f.takeoffTime = .11;
           f.doubleJumpTime = secondJump ? .34 : 0; jumpBurst(f, secondJump);
