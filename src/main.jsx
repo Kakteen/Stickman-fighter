@@ -632,9 +632,24 @@ function App() {
       </div> : screen === "menu" ? <div className="menu-title"><span>STICKMAN</span> FIGHTER</div> : null}
       <div className="stage"><canvas ref={canvasRef} width={W} height={H} />
         {screen !== "game" && <div className="overlay"><div className={"modal menu-modal " + (screen === "menu" ? "main-menu-modal" : screen === "localMenu" ? "local-menu-modal" : "")}>
-          {screen === "menu" && <><div className="main-menu-actions"><button className="primary big-menu-button" onClick={() => setScreen("localMenu")}>LOKAL</button><button className="secondary big-menu-button" onClick={openOnlineMenu}>ONLINE</button></div></>}
+          {screen === "menu" && <><div className="main-menu-actions"><button className="primary big-menu-button" onClick={() => setScreen("localMode")}>LOKAL</button><button className="secondary big-menu-button" onClick={openOnlineMenu}>ONLINE</button></div></>}
+          {screen === "localMode" && <><div className="eyebrow">LOKAL · SPIELMODUS</div><h2 className="settings-title">LOKAL SPIELEN</h2>
+            <div className="mode-choice-actions"><button className="primary big-menu-button" onClick={() => setScreen("localMenu")}>2 PLAYER</button><button className="secondary big-menu-button" onClick={() => setScreen("botMenu")}>BOTS</button></div>
+            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
+          </>}
+          {screen === "botMenu" && <><div className="eyebrow">LOKAL · GEGEN EINEN BOT</div><h2 className="settings-title">BOT-ARENA</h2>
+            <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" /></label>
+            <div className="online-options"><button className="primary" onClick={() => setScreen("botDifficulty")}>BOTS</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("botMenu"); setScreen("arena"); }}>ARENA</button></div>
+            <p>Wähle die Bot-Stärke und starte ein lokales Duell.</p>
+            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("localMode")}>ZURÜCK</button></div>
+          </>}
+          {screen === "botDifficulty" && <><div className="eyebrow">BOT-ARENA · SCHWIERIGKEIT</div><h2 className="settings-title">BOT AUSWÄHLEN</h2>
+            <div className="difficulty-options">{["leicht", "mittel", "schwer"].map(level => <button key={level} className={botDifficulty === level ? "difficulty-option active" : "difficulty-option"} onClick={() => setBotDifficulty(level)} aria-pressed={botDifficulty === level}>{level.toUpperCase()}</button>)}</div>
+            <div className="settings-message">Ausgewählt: {botDifficulty.toUpperCase()}</div>
+            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("botMenu")}>ZURÜCK</button><button className="primary" onClick={startBotGame}>START</button></div>
+          </>}
           {screen === "localMenu" && <><div className="eyebrow">LOKAL · 2 SPIELER</div><h2 className="settings-title">LOKALES SPIEL</h2><p>Spielt zu zweit an einer Tastatur. Jeder Spieler kann Steuerung und Farbe einzeln anpassen.</p>
-            <div className="local-menu-actions"><button className="secondary" onClick={() => { setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setColorPlayer(0); setScreen("localColors"); }}>FARBEN</button></div>
+            <div className="local-menu-actions"><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBEN</button></div>
             <button className="primary local-start-button" onClick={localGame}>SPIEL STARTEN</button>
             <div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
           </>}
@@ -656,7 +671,7 @@ function App() {
           </>}
           {screen === "online" && <><div className="eyebrow">ONLINE · 1 VS 1</div><h2 className="settings-title">ONLINE-LOBBY</h2>
             <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" /></label>
-            <div className="online-options"><button className="primary" onClick={() => setScreen("create")}>RAUM ERSTELLEN</button><button className="secondary" onClick={() => setScreen("onlineSettings")}>EINSTELLUNGEN</button><button className="secondary" onClick={() => setScreen("colors")}>FARBE</button><button className="secondary" onClick={() => setScreen("arena")}>ARENA</button></div>
+            <div className="online-options"><button className="primary" onClick={() => setScreen("create")}>RAUM ERSTELLEN</button><button className="secondary" onClick={() => setScreen("onlineSettings")}>EINSTELLUNGEN</button><button className="secondary" onClick={() => setScreen("colors")}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("online"); setScreen("arena"); }}>ARENA</button></div>
             <div className="room-browser"><div className="room-browser-heading"><strong>RÄUME</strong><button className="text-button" onClick={refreshRooms}>AKTUALISIEREN ↻</button></div>
               {rooms.length ? <div className="room-list">{rooms.map(item => <button className="room-card" key={item.id} onClick={() => joinGame(item.id)}><span>RAUM {item.id}</span><b>BEITRETEN →</b></button>)}</div> : <div className="room-empty">Keine Räume sichtbar. Alternativ einen Code eingeben.</div>}
               <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="6-stelliger Zahlencode" /><button className="secondary" onClick={() => joinGame()}>BEITRETEN</button></div>
