@@ -89,3 +89,6 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 .local-menu-actions .secondary{min-width:160px}
 .local-start-button{min-width:220px;min-height:54px;font-size:19px}
 @media(max-width:700px){.local-menu-actions{gap:7px;margin:12px auto 9px}.local-menu-actions .secondary{min-width:0;flex:1}.local-start-button{min-width:190px;min-height:49px;font-size:17px}}
+
+.keybind-section-title{grid-column:1/-1;text-align:left;padding:7px 9px 5px;border-bottom:1px solid #444652;color:var(--lime);font:700 11px var(--display);letter-spacing:.14em}
+.keybind-section-title:not(:first-child){margin-top:5px}
