@@ -111,3 +111,8 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 .local-menu-modal{max-height:100%;overflow-y:auto}
 .local-menu-modal .settings-title{font-size:clamp(34px,6vw,48px);line-height:1.15;padding:4px 0;overflow:visible}
 @media(max-width:700px){.local-menu-modal{padding:9px}.local-menu-modal .settings-title{font-size:clamp(31px,7vw,40px);line-height:1.18;padding:5px 0}}
+
+.attack-hint{position:relative}
+.attack-hint.cooling{border-color:#ff5577;background:#32212a}
+.cooldown-time{position:absolute;top:-7px;right:-7px;z-index:1;min-width:31px;padding:3px 4px;border:1px solid #ffc0ca;border-radius:10px;background:#a82d49;color:#fff;font:700 9px/1 var(--mono);text-align:center;box-shadow:0 2px 6px #0008}
+@media(max-width:700px){.cooldown-time{top:-6px;right:-6px;min-width:27px;padding:3px;font-size:8px}}
