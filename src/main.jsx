@@ -638,7 +638,7 @@ function App() {
             <div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
           </>}
           {screen === "botMenu" && <><div className="eyebrow">LOKAL · GEGEN EINEN BOT</div><h2 className="settings-title">BOT-ARENA</h2>
-            <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" /></label>
+            
             <div className="online-options"><button className="primary" onClick={() => setScreen("botDifficulty")}>BOTS</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("botMenu"); setScreen("arena"); }}>ARENA</button></div>
             <p>Wähle die Bot-Stärke und starte ein lokales Duell.</p>
             <div className="settings-actions"><button className="secondary" onClick={() => setScreen("localMode")}>ZURÜCK</button></div>
@@ -649,7 +649,7 @@ function App() {
             <div className="settings-actions"><button className="secondary" onClick={() => setScreen("botMenu")}>ZURÜCK</button><button className="primary" onClick={startBotGame}>START</button></div>
           </>}
           {screen === "localMenu" && <><div className="eyebrow">LOKAL · 2 SPIELER</div><h2 className="settings-title">LOKALES SPIEL</h2><p>Spielt zu zweit an einer Tastatur. Jeder Spieler kann Steuerung und Farbe einzeln anpassen.</p>
-            <div className="local-menu-actions"><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBEN</button></div>
+            <div className="local-menu-actions"><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBEN</button><button className="secondary" onClick={() => { setArenaReturnScreen("localMenu"); setScreen("arena"); }}>ARENA</button></div>
             <button className="primary local-start-button" onClick={localGame}>SPIEL STARTEN</button>
             <div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
           </>}
