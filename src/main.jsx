@@ -67,7 +67,7 @@ const defaultPlayerNames = ["NEON", "RIOT"];
 const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
 const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 100, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames) => ({
   fighters: [createFighter(0, 320, colorIndices[0], names[0]), createFighter(1, 2240, colorIndices[1], names[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
@@ -96,7 +96,7 @@ function App() {
   const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
   const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
-  const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, names: defaultPlayerNames });
+  const [hud, setHud] = useState({ hp: [200, 200], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, names: defaultPlayerNames });
 
   const saveControls = next => {
     controlBindingsRef.current = next;
@@ -301,7 +301,7 @@ function App() {
       const damage = type === "kick" ? (crouched ? 28 : 14) : 9;
       d.hp = Math.max(0, d.hp - damage);
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
-      d.ground = false; d.flash = 0.18; burst(d.x, d.y - (crouched ? 55 : 105), fighterColor(a));
+      d.ground = false; d.flash = 0.18;\n      const hitX = d.x, hitY = d.y - (crouched ? 55 : 105), hitColor = fighterColor(a);\n      starBurst(hitX, hitY, hitColor); slowMotionTime = 1;\n      world.current.hitEffect = { id: ++hitEffectId, x: hitX, y: hitY, color: hitColor };
       if (d.hp <= 0) finish(a.i);
     }
     function burst(x, y, color) {
@@ -310,7 +310,13 @@ function App() {
         particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 45, life: .45, color, size: 2 + Math.random() * 3 });
       }
     }
-    let particles = [];
+    let particles = [], slowMotionTime = 0, hitEffectId = 0, lastHitEffectId = 0;
+    function starBurst(x, y, color) {
+      for (let i = 0; i < 7; i++) {
+        const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
+        particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 35, life: .58, color: i % 3 === 0 ? "#fff3a6" : color, size: 4 + Math.random() * 4, rotation: Math.random() * Math.PI, spin: (Math.random() - .5) * 8, star: true });
+      }
+    }
     function jumpBurst(f, second) {
       const count = second ? 14 : 8, color = second ? "#ffffff" : fighterColor(f);
       for (let i = 0; i < count; i++) {
@@ -519,7 +525,15 @@ function App() {
     function draw() {
       ctx.drawImage(backgroundCanvas, 0, 0, W, H);
       world.current.fighters.forEach(drawFighter);
-      for (const p of particles) { ctx.globalAlpha = Math.max(0, p.life / .45); ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size); }
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / (p.star ? .58 : .45)); ctx.fillStyle = p.color;
+        if (p.star) {
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation || 0); ctx.shadowColor = p.color; ctx.shadowBlur = 9;
+          ctx.beginPath();
+          for (let point = 0; point < 10; point++) { const angle = -Math.PI / 2 + point * Math.PI / 5, radius = point % 2 ? p.size * .42 : p.size; const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius; if (point === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+          ctx.closePath(); ctx.fill(); ctx.restore();
+        } else ctx.fillRect(p.x, p.y, p.size, p.size);
+      }
       ctx.globalAlpha = 1;
     }
     function resizeCanvas() {
@@ -537,18 +551,18 @@ function App() {
       drawStaticBackground(backgroundCtx);
     }
     function loop(now) {
-      const dt = Math.min(.033, (now - last) / 1000 || 0); last = now;
+      const realDt = Math.min(.033, (now - last) / 1000 || 0); last = now;
       if (screen !== "game") { draw(); return; }
+      const dt = realDt * (slowMotionTime > 0 ? .28 : 1);\n      slowMotionTime = Math.max(0, slowMotionTime - realDt);
       const currentMode = mode.current;
       if (currentMode === "local" || currentMode === "host") {
         const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
         const local = inputFor(keys.current, 0, bindings, currentMode !== "local"), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings, false) : remoteInput.current;
         step(dt, [local, remote]);
       } else if (currentMode === "guest") {
-        connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
-      }
+        const effect = world.current.hitEffect;\n        if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); slowMotionTime = 1; }\n        connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });\n      }
       if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
-        const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver } }); lastNet = now;
+        const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, hitEffect: w.hitEffect } }); lastNet = now;
       }
       for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 450 * dt; }
       particles = particles.filter(p => p.life > 0); draw();
@@ -572,9 +586,9 @@ function App() {
     <header className="topline"><div className="brand">STICK<span>MAN</span> FIGHTER</div><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
     <section className="cabinet">
       <div className="hud">
-        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: hud.hp[0] + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
+        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
         <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div></div>
-        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: hud.hp[1] + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
+        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: Math.min(100, hud.hp[1] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
       </div>
       <div className="stage"><canvas ref={canvasRef} width={W} height={H} />
         {screen !== "game" && <div className="overlay"><div className={"modal menu-modal " + (screen === "menu" ? "main-menu-modal" : "")}>
