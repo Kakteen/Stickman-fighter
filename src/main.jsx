@@ -513,7 +513,8 @@ function App() {
         f.punchCooldown = Math.max(0, f.punchCooldown - dt);
         f.kickCooldown = Math.max(0, f.kickCooldown - dt);
         f.damageFreeTime = (f.damageFreeTime ?? 0) + dt;
-        if (f.damageFreeTime >= 7 && f.hp < 200) f.hp = Math.min(200, f.hp + 10 * dt);
+        const regenDelay = arenaChoice === 0 ? 14 : 7;
+        if (f.damageFreeTime >= regenDelay && f.hp < 200) f.hp = Math.min(200, f.hp + 10 * dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
         if (cur.jump && !prev.jump && !f.crouch && (f.ground || f.jumps < 2)) {
