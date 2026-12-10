@@ -84,3 +84,8 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 .player .name{max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .subname{white-space:nowrap}
 @media(max-width:700px){.ready-count{margin:12px auto 8px;font-size:14px}.ready-button{min-height:48px}.vote-count{font-size:13px}.player .name{font-size:14px;max-width:100%}.name-row{gap:4px}.subname{font-size:7px}}
+
+.local-menu-actions{display:flex;justify-content:center;gap:10px;margin:18px auto 12px}
+.local-menu-actions .secondary{min-width:160px}
+.local-start-button{min-width:220px;min-height:54px;font-size:19px}
+@media(max-width:700px){.local-menu-actions{gap:7px;margin:12px auto 9px}.local-menu-actions .secondary{min-width:0;flex:1}.local-start-button{min-width:190px;min-height:49px;font-size:17px}}
