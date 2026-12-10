@@ -115,11 +115,14 @@ function App() {
     const p = directoryPeer.current;
     if (!p || !p.open) { setStatus("Raumliste wird verbunden …"); return; }
     if (typeof p.listAllPeers !== "function") { setStatus("Raumliste nicht verfügbar. Nutze den 6-stelligen Code."); return; }
-    p.listAllPeers(ids => {
-      const found = (ids || []).filter(id => /^\\d{6}$/.test(id) && id !== p.id);
+    let answered = false;
+    const fallback = setTimeout(() => { if (!answered && directoryPeer.current === p) setStatus("Die Raumliste antwortet nicht. PeerJS-Raumauflistung ist möglicherweise deaktiviert; nutze den 6-stelligen Code."); }, 3500);
+    try { p.listAllPeers(ids => {
+      answered = true; clearTimeout(fallback);
+      const found = (ids || []).filter(id => /^\d{6}$/.test(id) && id !== p.id);
       setRooms(found.map(id => ({ id })));
       setStatus(found.length ? found.length + " offene Räume gefunden." : "Noch keine Räume gefunden.");
-    }, () => { setRooms([]); setStatus("Raumliste ist auf dem PeerJS-Server nicht freigeschaltet. Beitritt per Code bleibt verfügbar."); });
+    }); } catch { clearTimeout(fallback); setStatus("Raumliste nicht verfügbar. Beitritt per Code bleibt verfügbar."); }
   }
   function openOnlineMenu() {
     setScreen("online"); setStatus("Raumliste wird verbunden …");
@@ -156,7 +159,7 @@ function App() {
     }; startHost();
   }
   function joinGame(code = joinCode.trim(), password = "") {
-    code = code.trim(); if (!/^\\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
+    code = code.trim(); if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
     directoryPeer.current?.destroy(); directoryPeer.current = null; setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
