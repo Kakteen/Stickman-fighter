@@ -96,6 +96,8 @@ function App() {
   const [playerName, setPlayerName] = useState("");
   const [rooms, setRooms] = useState([]);
   const [arenaChoice, setArenaChoice] = useState(0);
+  const [botDifficulty, setBotDifficulty] = useState("mittel");
+  const [localReturnScreen, setLocalReturnScreen] = useState("localMenu"), [arenaReturnScreen, setArenaReturnScreen] = useState("online");
   const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
   const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
@@ -244,6 +246,7 @@ function App() {
     } catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
   function localGame() { mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler"); world.current = freshWorld([0, 0], 1, selectedColors, ["Spieler 1", "Spieler 2"]); publishHud(); setScreen("game"); }
+  function startBotGame() { mode.current = "bot"; setOnlineMode("local"); setStatus("Lokal · Bot · " + botDifficulty); const labels = { leicht: "LEICHT", mittel: "MITTEL", schwer: "SCHWER" }; world.current = freshWorld([0, 0], 1, selectedColors, [normalizePlayerName(playerName, "Spieler 1"), "BOT · " + labels[botDifficulty]]); publishHud(); setScreen("game"); }
   function disconnect() {
     connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy(); connection.current = null; peer.current = null; directoryPeer.current = null;
     mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = freshWorld(); publishHud();
@@ -317,6 +320,7 @@ function App() {
       }
     }
     let particles = [], slowMotionTime = 0, hitEffectId = 0, lastHitEffectId = 0;
+    const botBrain = { think: 0, move: 0, punch: 0, kick: 0, jump: 0 };
     function starBurst(x, y, color) {
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
@@ -336,6 +340,26 @@ function App() {
         const side = i % 2 ? 1 : -1;
         particles.push({ x: f.x + side * 8, y: f.y - 2, vx: side * (40 + Math.random() * 110), vy: -25 - Math.random() * 65, life: .22, color: fighterColor(f), size: 2 + Math.random() * 2 });
       }
+    }
+    function botInput(dt) {
+      const settings = {
+        leicht: { reaction: .72, preferred: 135, punchRange: 105, kickRange: 132, attackChance: .58, jumpChance: .18 },
+        mittel: { reaction: .40, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 },
+        schwer: { reaction: .18, preferred: 104, punchRange: 138, kickRange: 165, attackChance: .98, jumpChance: .68 },
+      }[botDifficulty] || { reaction: .40, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 };
+      const bot = world.current.fighters[1], player = world.current.fighters[0];
+      botBrain.think -= dt;
+      if (botBrain.think <= 0) {
+        botBrain.think = settings.reaction * (.78 + Math.random() * .44);
+        const dx = player.x - bot.x, distance = Math.abs(dx), direction = Math.sign(dx);
+        botBrain.move = distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
+        if (player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
+        if (distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) botBrain.kick = .07;
+        else if (distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) botBrain.punch = .07;
+      }
+      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch: false };
+      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt);
+      return input;
     }
     function step(dt, inputs) {
       const w = world.current; if (!w.playing) return;
@@ -568,6 +592,9 @@ function App() {
         const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
         const local = inputFor(keys.current, 0, bindings, currentMode !== "local"), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings, false) : remoteInput.current;
         step(dt, [local, remote]);
+      } else if (currentMode === "bot") {
+        const human = inputFor(keys.current, 0, localControlBindingsRef.current, false);
+        step(dt, [human, botInput(dt)]);
       } else if (currentMode === "guest") {
         const effect = world.current.hitEffect;
         if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); slowMotionTime = 1; }
