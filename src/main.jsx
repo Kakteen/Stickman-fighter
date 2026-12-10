@@ -71,7 +71,7 @@ const defaultPlayerNames = ["NEON", "RIOT"];
 const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
 const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i], headbandColorIndex = defaultHeadbandColorIndices[i]) => ({ i, colorIndex, headbandColorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, damageFreeTime: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i], headbandColorIndex = defaultHeadbandColorIndices[i]) => ({ i, colorIndex, headbandColorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, damageFreeTime: 0, ropeLaunchDirection: 0, ropeLaunchDistance: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames, headbandColorIndices = defaultHeadbandColorIndices) => ({
   fighters: [createFighter(0, 320, colorIndices[0], names[0], headbandColorIndices[0]), createFighter(1, 2240, colorIndices[1], names[1], headbandColorIndices[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
@@ -523,7 +523,24 @@ function App() {
         }
         if (cur.punch && !prev.punch) attack(f, "punch");
         if (cur.kick && !prev.kick) attack(f, "kick");
-        f.x = Math.max(arenaChoice === 1 ? 480 : 110, Math.min(W - (arenaChoice === 1 ? 480 : 110), f.x + f.vx * dt));
+        const arenaMinX = arenaChoice === 1 ? 480 : 110, arenaMaxX = W - arenaMinX;
+        const desiredX = f.x + f.vx * dt;
+        if (arenaChoice === 1 && f.ropeLaunchDistance > 0) {
+          const moved = Math.min(f.ropeLaunchDistance, 1000 * dt);
+          f.x = Math.max(arenaMinX, Math.min(arenaMaxX, f.x + f.ropeLaunchDirection * moved));
+          f.ropeLaunchDistance = Math.max(0, f.ropeLaunchDistance - moved);
+          f.vx = f.ropeLaunchDirection * 1000;
+        } else if (arenaChoice === 1 && (desiredX < arenaMinX || desiredX > arenaMaxX)) {
+          f.ropeLaunchDirection = f.x < W / 2 ? 1 : -1;
+          f.ropeLaunchDistance = (W - 860) / 3;
+          f.vy = Math.min(f.vy, -220);
+          const moved = Math.min(f.ropeLaunchDistance, 1000 * dt);
+          f.x = Math.max(arenaMinX, Math.min(arenaMaxX, f.x + f.ropeLaunchDirection * moved));
+          f.ropeLaunchDistance = Math.max(0, f.ropeLaunchDistance - moved);
+          f.vx = f.ropeLaunchDirection * 1000;
+        } else {
+          f.x = Math.max(arenaMinX, Math.min(arenaMaxX, desiredX));
+        }
         const oldY = f.y, wasGrounded = f.ground;
         f.vy += 1500 * dt; f.y += f.vy * dt; f.ground = false;
         if (f.vy >= 0) {
