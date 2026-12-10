@@ -72,9 +72,9 @@ const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndic
   fighters: [createFighter(0, 320, colorIndices[0], names[0]), createFighter(1, 2240, colorIndices[1], names[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
 });
-const inputFor = (keys, i, bindings) => {
+const inputFor = (keys, i, bindings, spaceJump = true) => {
   const c = bindings[i];
-  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump) || keys.has(" "), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
+  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump) || (spaceJump && keys.has(" ")), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
 };
 
 function App() {
@@ -542,7 +542,7 @@ function App() {
       const currentMode = mode.current;
       if (currentMode === "local" || currentMode === "host") {
         const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
-        const local = inputFor(keys.current, 0, bindings), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings) : remoteInput.current;
+        const local = inputFor(keys.current, 0, bindings, currentMode !== "local"), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings, false) : remoteInput.current;
         step(dt, [local, remote]);
       } else if (currentMode === "guest") {
         connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
