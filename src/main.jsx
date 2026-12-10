@@ -234,7 +234,7 @@ function App() {
           }
           if (data?.type === "ready-state") { const next = [...readyRef.current]; next[data.player === 0 ? 0 : 1] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next); }
           if (data?.type === "rematch-vote") { const next = [...rematchRef.current]; next[data.player === 0 ? 0 : 1] = true; rematchRef.current = next; setRematchVotes(next); }
-          if (data?.type === "start-match") { world.current = { ...data.state, prev: [{}, {}] }; setStatus("Kampf läuft"); setScreen("game"); publishHud(); }
+          if (data?.type === "start-match") { world.current = { ...data.state, prev: [{}, {}] }; readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]); setStatus("Kampf läuft"); setScreen("game"); publishHud(); }
           if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
         });
         conn.on("error", () => setStatus("Verbindung fehlgeschlagen")); conn.on("close", () => setStatus("Verbindung getrennt"));
@@ -587,7 +587,7 @@ function App() {
   }, [screen]);
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
-  const winner = hud.result === null ? "" : hud.result === 0 ? "NEON" : "RIOT";
+  const winner = hud.result === null ? "" : hud.names?.[hud.result] || (hud.result === 0 ? "NEON" : "RIOT");
   const continueRound = () => voteForRematch(onlineMode === "host" ? 0 : 1);
   const selfIndex = onlineMode === "host" ? 0 : 1;
 
