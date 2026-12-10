@@ -193,7 +193,7 @@ function App() {
   }
   function joinGame(code = joinCode.trim()) {
     code = code.trim(); if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
-    directoryPeer.current?.destroy(); directoryPeer.current = null; setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
+    directoryPeer.current?.destroy(); directoryPeer.current = null; setRoom(code); setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
