@@ -348,7 +348,9 @@ function App() {
         f.crouchAmount += ((f.crouch ? 1 : 0) - f.crouchAmount) * Math.min(1, dt * 16);
         f.vx = move * (f.crouch ? 135 : 330);
         if (move) f.walk += dt * 10;
-        f.landTime = Math.max(0, f.landTime - dt);\n        f.punchCooldown = Math.max(0, f.punchCooldown - dt);\n        f.kickCooldown = Math.max(0, f.kickCooldown - dt);
+        f.landTime = Math.max(0, f.landTime - dt);
+        f.punchCooldown = Math.max(0, f.punchCooldown - dt);
+        f.kickCooldown = Math.max(0, f.kickCooldown - dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
         if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
