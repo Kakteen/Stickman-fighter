@@ -143,7 +143,7 @@ function App() {
           if (connection.current?.open) { conn.close(); return; } connection.current = conn;
           conn.on("data", data => {
             if (data?.type === "join-request") {
-              if ((password || "") !== (data.password || "")) { conn.send({ type: "join-rejected", reason: "password" }); return; }
+              if ((password || "") !== (data.password || "")) { conn.send({ type: "join-rejected", reason: "password" }); setTimeout(() => { conn.close(); if (connection.current === conn) connection.current = null; }, 100); return; }
               remoteName = normalizePlayerName(data.name, "Spieler 2");
               if (Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) remoteColorIndex = data.colorIndex;
               conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0] }); setStatus("Gegner verbunden"); setScreen("game");
@@ -152,7 +152,7 @@ function App() {
             if (data?.type === "input") remoteInput.current = data.input;
             if (data?.type === "next") advanceRef.current();
           });
-          conn.on("close", () => setStatus("Verbindung getrennt"));
+          conn.on("close", () => { if (connection.current === conn) connection.current = null; setStatus("Verbindung getrennt"); });
         });
         p.on("error", err => { if (peer.current !== p) return; if (!opened && err.type === "unavailable-id" && attempts < 10) { peer.current = null; p.destroy(); startHost(); } else setStatus("Verbindung fehlgeschlagen: " + err.type); });
       } catch { if (attempts < 10) startHost(); else setStatus("PeerJS konnte nicht gestartet werden."); }
@@ -167,7 +167,7 @@ function App() {
         const conn = p.connect(code, { reliable: true }); connection.current = conn;
         conn.on("open", () => conn.send({ type: "join-request", password, colorIndex: selectedColors[0], name: normalizePlayerName(playerName, "Spieler 2") }));
         conn.on("data", data => {
-          if (data?.type === "join-rejected") { setPendingRoom(code); setJoinPassword(""); setStatus("Dieser Raum benötigt ein Passwort."); setScreen("password"); }
+          if (data?.type === "join-rejected") { setPendingRoom(code); setJoinPassword(""); setStatus("Dieser Raum benötigt ein Passwort."); setScreen("password"); conn.close(); p.destroy(); if (connection.current === conn) connection.current = null; if (peer.current === p) peer.current = null; }
           if (data?.type === "join-accepted") { setStatus("Verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")]); publishHud(); }
           if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
         });
