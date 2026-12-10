@@ -34,11 +34,7 @@ function loadLocalControlBindings() {
   } catch {}
   return DEFAULT_LOCAL_CONTROLS.map(player => ({ ...player }));
 }
-const controlActions = [
-  { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },
-  { key: "jump", label: "Springen" }, { key: "punch", label: "Schlagen" },
-  { key: "kick", label: "Treten" }, { key: "crouch", label: "Ducken" },
-];
+const controlActions = [\n  { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },\n  { key: "jump", label: "Springen" }, { key: "punch", label: "Schlagen" },\n  { key: "kick", label: "Treten" }, { key: "crouch", label: "Ducken" },\n];\nconst movementActions = controlActions.filter(action => ["left", "right", "jump", "crouch"].includes(action.key));\nconst attackActions = controlActions.filter(action => ["punch", "kick"].includes(action.key));
 const formatBinding = key => ({ arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓", " ": "LEERTASTE" }[key] ?? key.toUpperCase());
 const cloneDefaultControls = () => DEFAULT_CONTROLS.map(player => ({ ...player }));
 function loadControlBindings() {
@@ -607,7 +603,12 @@ function App() {
           </>}
           {screen === "localSettings" && <><div className="eyebrow">LOKALES SPIEL · STEUERUNG</div><h2 className="settings-title">SPIELER {settingsPlayer + 1}</h2>
             <div className="settings-player-tabs">{[0, 1].map(player => <button key={player} className={settingsPlayer === player ? "settings-player-tab active" : "settings-player-tab"} onClick={() => { bindingCaptureRef.current = null; setBindingCapture(null); setSettingsPlayer(player); setSettingsMessage(""); }}>SPIELER {player + 1}</button>)}</div>
-            <div className="keybind-grid">{controlActions.map(action => { const waiting = bindingCapture?.scope === "local" && bindingCapture?.player === settingsPlayer && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(settingsPlayer, action.key, "local")}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(localControlBindings[settingsPlayer][action.key])}</button></div>; })}</div>
+            <div className="keybind-grid">
+              <div className="keybind-section-title">BEWEGUNG</div>
+              {movementActions.map(action => { const waiting = bindingCapture?.scope === "local" && bindingCapture?.player === settingsPlayer && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(settingsPlayer, action.key, "local")}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(localControlBindings[settingsPlayer][action.key])}</button></div>; })}
+              <div className="keybind-section-title">ANGRIFFE</div>
+              {attackActions.map(action => { const waiting = bindingCapture?.scope === "local" && bindingCapture?.player === settingsPlayer && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(settingsPlayer, action.key, "local")}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(localControlBindings[settingsPlayer][action.key])}</button></div>; })}
+            </div>
             <div className="settings-message">{settingsMessage || (settingsPlayer === 0 ? "Standard: W/A/D/S · 1 schlagen · 2 treten" : "Standard: Pfeiltasten · 8 schlagen · 9 treten")}</div>
             <div className="settings-actions"><button className="secondary" onClick={resetLocalControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen("localMenu")}>ZURÜCK</button></div>
           </>}
@@ -634,7 +635,12 @@ function App() {
             <div className="status">{status}</div>
           </>}
           {screen === "onlineSettings" && <><div className="eyebrow">ONLINE · SEKTOR 1</div><h2 className="settings-title">STEUERUNG</h2><p>A/D bewegen · W oder Leertaste springen · S ducken · 8 schlagen · 9 treten.</p>
-            <div className="keybind-grid">{controlActions.map(action => { const waiting = bindingCapture?.scope !== "local" && bindingCapture?.player === 0 && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(0, action.key)}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[0][action.key])}</button></div>; })}</div>
+            <div className="keybind-grid">
+              <div className="keybind-section-title">BEWEGUNG</div>
+              {movementActions.map(action => { const waiting = bindingCapture?.scope !== "local" && bindingCapture?.player === 0 && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(0, action.key)}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[0][action.key])}</button></div>; })}
+              <div className="keybind-section-title">ANGRIFFE</div>
+              {attackActions.map(action => { const waiting = bindingCapture?.scope !== "local" && bindingCapture?.player === 0 && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(0, action.key)}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[0][action.key])}</button></div>; })}
+            </div>
             <div className="settings-message">{settingsMessage || "Steuerung wird auf diesem Gerät gespeichert."}</div><div className="settings-future"><span>WEITERE SEKTOREN</span><strong>FOLGEN SPÄTER</strong></div>
             <div className="settings-actions"><button className="secondary" onClick={resetControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen("online")}>ZURÜCK</button></div>
           </>}
