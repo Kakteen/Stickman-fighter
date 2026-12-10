@@ -34,7 +34,13 @@ function loadLocalControlBindings() {
   } catch {}
   return DEFAULT_LOCAL_CONTROLS.map(player => ({ ...player }));
 }
-const controlActions = [\n  { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },\n  { key: "jump", label: "Springen" }, { key: "punch", label: "Schlagen" },\n  { key: "kick", label: "Treten" }, { key: "crouch", label: "Ducken" },\n];\nconst movementActions = controlActions.filter(action => ["left", "right", "jump", "crouch"].includes(action.key));\nconst attackActions = controlActions.filter(action => ["punch", "kick"].includes(action.key));
+const controlActions = [
+  { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },
+  { key: "jump", label: "Springen" }, { key: "punch", label: "Schlagen" },
+  { key: "kick", label: "Treten" }, { key: "crouch", label: "Ducken" },
+];
+const movementActions = controlActions.filter(action => ["left", "right", "jump", "crouch"].includes(action.key));
+const attackActions = controlActions.filter(action => ["punch", "kick"].includes(action.key));
 const formatBinding = key => ({ arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓", " ": "LEERTASTE" }[key] ?? key.toUpperCase());
 const cloneDefaultControls = () => DEFAULT_CONTROLS.map(player => ({ ...player }));
 function loadControlBindings() {
