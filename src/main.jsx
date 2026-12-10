@@ -74,10 +74,12 @@ function App() {
   const bindingCaptureRef = useRef(null);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [playerName, setPlayerName] = useState("");
-  const [rooms, setRooms] = useState([]), [roomPassword, setRoomPassword] = useState(""), [joinPassword, setJoinPassword] = useState(""), [pendingRoom, setPendingRoom] = useState("");
+  const [rooms, setRooms] = useState([]);
   const [arenaChoice, setArenaChoice] = useState(0);
+  const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
+  const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
-  const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true });
+  const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, names: defaultPlayerNames });
 
   const saveControls = next => {
     controlBindingsRef.current = next;
@@ -99,7 +101,7 @@ function App() {
   };
   const publishHud = () => {
     const w = world.current;
-    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing });
+    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]) });
   };
   const advance = () => {
     if (mode.current === "guest") { connection.current?.send({ type: "next" }); return; }
@@ -129,25 +131,56 @@ function App() {
     try { directoryPeer.current?.destroy(); const p = new Peer(); directoryPeer.current = p; p.on("open", refreshRooms); p.on("error", err => setStatus("Raumliste nicht verfügbar (" + err.type + ").")); }
     catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
-  function hostGame(password = "") {
+  function startOnlineMatch(scores = [0, 0], round = 1) {
+    if (mode.current !== "host") return;
+    const old = world.current;
+    const colors = old.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
+    const names = old.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
+    world.current = freshWorld(scores, round, colors, names);
+    readyRef.current = [false, false]; setReadyFlags([false, false]);
+    rematchRef.current = [false, false]; setRematchVotes([false, false]);
+    setScreen("game"); publishHud();
+    connection.current?.send({ type: "start-match", state: world.current });
+  }
+  function setReady(player, ready) {
+    const next = [...readyRef.current]; next[player] = ready; readyRef.current = next; setReadyFlags(next);
+    if (mode.current === "guest") connection.current?.send({ type: "ready-state", player, ready });
+    if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
+  }
+  function voteForRematch(player) {
+    const next = [...rematchRef.current]; next[player] = true; rematchRef.current = next; setRematchVotes(next);
+    if (mode.current === "guest") connection.current?.send({ type: "rematch-vote", player });
+    if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
+  }
+  function hostGame() {
     directoryPeer.current?.destroy(); directoryPeer.current = null;
-    setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …");
+    setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …"); setRoom("");
     const hostName = normalizePlayerName(playerName, "Spieler 1");
     let remoteName = "Spieler 2", remoteColorIndex = defaultColorIndices[1], attempts = 0;
     const startHost = () => {
       attempts += 1;
       try {
         const p = new Peer(createRoomCode()); peer.current = p; let opened = false;
-        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner · " + (password ? "Passwortschutz aktiv" : "Ohne Passwort")); });
+        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner · teile den Raumcode."); });
         p.on("connection", conn => {
-          if (connection.current?.open) { conn.close(); return; } connection.current = conn;
+          if (connection.current?.open) { conn.send({ type: "join-rejected", reason: "full" }); setTimeout(() => conn.close(), 100); return; }
+          connection.current = conn;
           conn.on("data", data => {
             if (data?.type === "join-request") {
-              if ((password || "") !== (data.password || "")) { conn.send({ type: "join-rejected", reason: "password" }); setTimeout(() => { conn.close(); if (connection.current === conn) connection.current = null; }, 100); return; }
               remoteName = normalizePlayerName(data.name, "Spieler 2");
               if (Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) remoteColorIndex = data.colorIndex;
-              conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0] }); setStatus("Gegner verbunden"); setScreen("game");
-              world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]); publishHud();
+              conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0] });
+              world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]);
+              readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]);
+              setStatus("Beide Spieler müssen bereit klicken."); setScreen("ready"); publishHud();
+            }
+            if (data?.type === "ready-state") {
+              const next = [...readyRef.current]; next[data.player === 0 ? 0 : 1] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next);
+              if (next[0] && next[1]) startOnlineMatch([0, 0], 1);
+            }
+            if (data?.type === "rematch-vote") {
+              const next = [...rematchRef.current]; next[data.player === 0 ? 0 : 1] = true; rematchRef.current = next; setRematchVotes(next);
+              if (next[0] && next[1]) startOnlineMatch([0, 0], 1);
             }
             if (data?.type === "input") remoteInput.current = data.input;
             if (data?.type === "next") advanceRef.current();
@@ -158,17 +191,24 @@ function App() {
       } catch { if (attempts < 10) startHost(); else setStatus("PeerJS konnte nicht gestartet werden."); }
     }; startHost();
   }
-  function joinGame(code = joinCode.trim(), password = "") {
+  function joinGame(code = joinCode.trim()) {
     code = code.trim(); if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
     directoryPeer.current?.destroy(); directoryPeer.current = null; setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
         const conn = p.connect(code, { reliable: true }); connection.current = conn;
-        conn.on("open", () => conn.send({ type: "join-request", password, colorIndex: selectedColors[0], name: normalizePlayerName(playerName, "Spieler 2") }));
+        conn.on("open", () => conn.send({ type: "join-request", colorIndex: selectedColors[0], name: normalizePlayerName(playerName, "Spieler 2") }));
         conn.on("data", data => {
-          if (data?.type === "join-rejected") { setPendingRoom(code); setJoinPassword(""); setStatus("Dieser Raum benötigt ein Passwort."); setScreen("password"); conn.close(); p.destroy(); if (connection.current === conn) connection.current = null; if (peer.current === p) peer.current = null; }
-          if (data?.type === "join-accepted") { setStatus("Verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")]); publishHud(); }
+          if (data?.type === "join-rejected") { setStatus(data.reason === "full" ? "Dieser Raum ist bereits voll." : "Beitritt nicht möglich."); setScreen("online"); conn.close(); p.destroy(); if (connection.current === conn) connection.current = null; if (peer.current === p) peer.current = null; }
+          if (data?.type === "join-accepted") {
+            world.current = freshWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")]);
+            readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]);
+            setStatus("Beide Spieler müssen bereit klicken."); setScreen("ready"); publishHud();
+          }
+          if (data?.type === "ready-state") { const next = [...readyRef.current]; next[data.player === 0 ? 0 : 1] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next); }
+          if (data?.type === "rematch-vote") { const next = [...rematchRef.current]; next[data.player === 0 ? 0 : 1] = true; rematchRef.current = next; setRematchVotes(next); }
+          if (data?.type === "start-match") { world.current = { ...data.state, prev: [{}, {}] }; setStatus("Kampf läuft"); setScreen("game"); publishHud(); }
           if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
         });
         conn.on("error", () => setStatus("Verbindung fehlgeschlagen")); conn.on("close", () => setStatus("Verbindung getrennt"));
@@ -498,15 +538,16 @@ function App() {
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
   const winner = hud.result === null ? "" : hud.result === 0 ? "NEON" : "RIOT";
-  const continueRound = () => advanceRef.current();
+  const continueRound = () => voteForRematch(onlineMode === "host" ? 0 : 1);
+  const selfIndex = onlineMode === "host" ? 0 : 1;
 
   return <main className="app">
     <header className="topline"><div className="brand">STICK<span>MAN</span> FIGHTER</div><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
     <section className="cabinet">
       <div className="hud">
-        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>NEON</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: hud.hp[0] + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
+        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: hud.hp[0] + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
         <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div></div>
-        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>RIOT</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: hud.hp[1] + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
+        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: hud.hp[1] + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
       </div>
       <div className="stage"><canvas ref={canvasRef} width={W} height={H} />
         {screen !== "game" && <div className="overlay"><div className={"modal menu-modal " + (screen === "menu" ? "main-menu-modal" : "")}>
@@ -519,14 +560,14 @@ function App() {
               <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="6-stelliger Zahlencode" /><button className="secondary" onClick={() => joinGame()}>BEITRETEN</button></div>
             </div><div className="status">{status}</div><div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
           </>}
-          {screen === "create" && <><div className="eyebrow">ONLINE · NEUER RAUM</div><h2 className="settings-title">RAUM ERSTELLEN</h2><p>Lege optional ein Passwort fest und teile danach den sechsstelligen Raumcode.</p>
-            <label className="player-name-input"><span>PASSWORT · OPTIONAL</span><input value={roomPassword} onChange={e => setRoomPassword(e.target.value.slice(0, 32))} type="password" autoComplete="new-password" placeholder="Leer lassen für offenen Raum" /></label>
+          {screen === "create" && <><div className="eyebrow">ONLINE · NEUER RAUM</div><h2 className="settings-title">RAUM ERSTELLEN</h2><p>Erstelle einen Raum und teile den sechsstelligen Raumcode mit deinem Gegner.</p>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
-            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("online")}>ZURÜCK</button><button className="primary" onClick={() => hostGame(roomPassword)}>RAUM STARTEN</button></div><div className="status">{status}</div>
+            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("online")}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM STARTEN</button></div><div className="status">{status}</div>
           </>}
-          {screen === "password" && <><div className="eyebrow">PASSWORTGESCHÜTZTER RAUM</div><h2 className="settings-title">PASSWORT EINGEBEN</h2><p>Raum {pendingRoom}</p>
-            <label className="player-name-input"><span>RAUMPASSWORT</span><input value={joinPassword} onChange={e => setJoinPassword(e.target.value)} onKeyDown={e => { if (e.key === "Enter") joinGame(pendingRoom, joinPassword); }} type="password" autoComplete="current-password" /></label>
-            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("online")}>ZURÜCK</button><button className="primary" onClick={() => joinGame(pendingRoom, joinPassword)}>BEITRETEN</button></div><div className="status">{status}</div>
+          {screen === "ready" && <><div className="eyebrow">ONLINE · RAUM {room || joinCode}</div><h2 className="settings-title">BEREIT?</h2><p>Der Kampf startet, sobald beide Spieler bereit sind.</p>
+            <div className="ready-count">{readyFlags.filter(Boolean).length}/2 BEREIT</div>
+            <button className="primary ready-button" disabled={readyFlags[selfIndex]} onClick={() => setReady(selfIndex, true)}>{readyFlags[selfIndex] ? "BEREIT ✓" : "BEREIT"}</button>
+            <div className="status">{status}</div>
           </>}
           {screen === "onlineSettings" && <><div className="eyebrow">ONLINE · SEKTOR 1</div><h2 className="settings-title">STEUERUNG</h2><p>A/D bewegen · W oder Leertaste springen · S ducken · 8 schlagen · 9 treten.</p>
             <div className="keybind-grid">{controlActions.map(action => { const waiting = bindingCapture?.player === 0 && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(0, action.key)}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[0][action.key])}</button></div>; })}</div>
@@ -542,7 +583,7 @@ function App() {
             <div className="settings-actions"><button className="primary" onClick={() => setScreen("online")}>ZURÜCK</button></div>
           </>}
         </div></div>}
-        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><div className="round-actions"><button className="primary" onClick={continueRound}>{hud.matchOver ? "REVANCHE" : "WEITERKÄMPFEN"} →</button><button className="secondary" onClick={disconnect}>HAUPTMENÜ</button></div></div></div>}
+        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{hud.matchOver ? "Die Arena gehört dir. Zeit für eine Revanche?" : "Eine Runde Vorsprung. Der nächste Kampf entscheidet."}</p><div className="round-actions"><div className="rematch-vote"><div className="vote-count">{rematchVotes.filter(Boolean).length}/2</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div><button className="secondary" onClick={disconnect}>HAUPTMENÜ</button></div></div></div>}
       </div>
       <div className="bottom"><div className="controls"><b>A</b><b>D</b> BEWEGEN · <b>W / SPACE</b> SPRINGEN<br/><b>8</b> SCHLAG · <b>9</b> TRITT · <b>S</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right"><b>A</b><b>D</b> BEWEGEN · <b>W / SPACE</b> SPRINGEN<br/><b>8</b> SCHLAG · <b>9</b> TRITT · <b>S</b> DUCKEN</div><button className="reset" onClick={disconnect}>↻ ZUM MENÜ</button></div>
     </section><footer className="footer"><span>STICKMAN FIGHTER — ARENA FIGHTER</span><span>NO DOWNLOAD · JUST FIGHT</span></footer>
