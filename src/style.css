@@ -75,3 +75,12 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 
 .lobby-return{left:auto;right:104px;top:0;transform:none}
 @media(max-width:700px){.lobby-return{right:0}}
+
+.ready-count{margin:18px auto 10px;color:#c5c6cf;font:700 16px var(--display);letter-spacing:.14em}
+.ready-button{min-width:190px;min-height:54px;font-size:20px}
+.ready-button:disabled,.rematch-vote .primary:disabled{opacity:.72;cursor:default;filter:saturate(.6)}
+.rematch-vote{display:flex;flex-direction:column;align-items:center;gap:5px}
+.vote-count{color:#d8ff55;font:700 15px var(--display);letter-spacing:.12em}
+.player .name{max-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subname{white-space:nowrap}
+@media(max-width:700px){.ready-count{margin:12px auto 8px;font-size:14px}.ready-button{min-height:48px}.vote-count{font-size:13px}.player .name{font-size:14px;max-width:100%}.name-row{gap:4px}.subname{font-size:7px}}
