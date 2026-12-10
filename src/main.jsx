@@ -618,7 +618,7 @@ function App() {
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
   const winner = hud.result === null ? "" : hud.names?.[hud.result] || (hud.result === 0 ? "NEON" : "RIOT");
-  const hudBindings = onlineMode === "local" ? localControlBindings : controlBindings;
+  const hudBindings = mode.current === "bot" ? [localControlBindings[0], { punch: "BOT", kick: "BOT" }] : onlineMode === "local" ? localControlBindings : controlBindings;
   const continueRound = () => voteForRematch(onlineMode === "host" ? 0 : 1);
   const selfIndex = onlineMode === "host" ? 0 : 1;
 
