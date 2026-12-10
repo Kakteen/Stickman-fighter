@@ -116,3 +116,10 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 .attack-hint.cooling{border-color:#ff5577;background:#32212a}
 .cooldown-time{position:absolute;top:-7px;right:-7px;z-index:1;min-width:31px;padding:3px 4px;border:1px solid #ffc0ca;border-radius:10px;background:#a82d49;color:#fff;font:700 9px/1 var(--mono);text-align:center;box-shadow:0 2px 6px #0008}
 @media(max-width:700px){.cooldown-time{top:-6px;right:-6px;min-width:27px;padding:3px;font-size:8px}}
+
+.mode-choice-actions{display:flex;justify-content:center;gap:14px;margin:20px auto}
+.mode-choice-actions .big-menu-button{width:min(210px,42vw);min-height:64px;font-size:23px}
+.difficulty-options{display:flex;justify-content:center;gap:10px;margin:18px auto}
+.difficulty-option{min-width:105px;padding:12px 16px;border:1px solid #484a57;border-radius:4px;background:#242631;color:#e8e8ed;font:800 16px var(--display);letter-spacing:.1em}
+.difficulty-option:hover,.difficulty-option.active{border-color:var(--lime);color:var(--lime);box-shadow:0 0 16px #d8ff5520}
+@media(max-width:700px){.mode-choice-actions{gap:8px;margin:14px auto}.mode-choice-actions .big-menu-button{min-width:0;min-height:56px;font-size:19px}.difficulty-options{gap:6px;margin:13px auto}.difficulty-option{min-width:0;flex:1;padding:10px 8px;font-size:13px}}
