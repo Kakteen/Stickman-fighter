@@ -16,8 +16,8 @@ const platforms = [
   { x: 1460, y: 360, w: 240, h: 20 }, { x: 2140, y: 360, w: 240, h: 20 },
 ];
 const DEFAULT_CONTROLS = [
-  { left: "a", right: "d", jump: "w", punch: "f", kick: "g", crouch: "s" },
-  { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "1", kick: "2", crouch: "arrowdown" },
+  { left: "a", right: "d", jump: "w", punch: "8", kick: "9", crouch: "s" },
+  { left: "a", right: "d", jump: "w", punch: "8", kick: "9", crouch: "s" },
 ];
 const controlActions = [
   { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },
@@ -59,12 +59,12 @@ const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndic
 });
 const inputFor = (keys, i, bindings) => {
   const c = bindings[i];
-  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
+  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump) || keys.has(" "), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
 };
 
 function App() {
   const canvasRef = useRef(null), world = useRef(freshWorld()), keys = useRef(new Set());
-  const mode = useRef("local"), remoteInput = useRef({}), connection = useRef(null), peer = useRef(null);
+  const mode = useRef("local"), remoteInput = useRef({}), connection = useRef(null), peer = useRef(null), directoryPeer = useRef(null);
   const advanceRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
   const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [colorPlayer, setColorPlayer] = useState(0);
@@ -74,6 +74,8 @@ function App() {
   const bindingCaptureRef = useRef(null);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [playerName, setPlayerName] = useState("");
+  const [rooms, setRooms] = useState([]), [roomPassword, setRoomPassword] = useState(""), [joinPassword, setJoinPassword] = useState(""), [pendingRoom, setPendingRoom] = useState("");
+  const [arenaChoice, setArenaChoice] = useState(0);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
   const [hud, setHud] = useState({ hp: [100, 100], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true });
 
@@ -109,80 +111,75 @@ function App() {
   };
   advanceRef.current = advance;
 
-  function hostGame() {
+  function refreshRooms() {
+    const p = directoryPeer.current;
+    if (!p || !p.open) { setStatus("Raumliste wird verbunden …"); return; }
+    if (typeof p.listAllPeers !== "function") { setStatus("Raumliste nicht verfügbar. Nutze den 6-stelligen Code."); return; }
+    p.listAllPeers(ids => {
+      const found = (ids || []).filter(id => /^\\d{6}$/.test(id) && id !== p.id);
+      setRooms(found.map(id => ({ id })));
+      setStatus(found.length ? found.length + " offene Räume gefunden." : "Noch keine Räume gefunden.");
+    }, () => { setRooms([]); setStatus("Raumliste ist auf dem PeerJS-Server nicht freigeschaltet. Beitritt per Code bleibt verfügbar."); });
+  }
+  function openOnlineMenu() {
+    setScreen("online"); setStatus("Raumliste wird verbunden …");
+    try { directoryPeer.current?.destroy(); const p = new Peer(); directoryPeer.current = p; p.on("open", refreshRooms); p.on("error", err => setStatus("Raumliste nicht verfügbar (" + err.type + ").")); }
+    catch { setStatus("PeerJS konnte nicht gestartet werden."); }
+  }
+  function hostGame(password = "") {
+    directoryPeer.current?.destroy(); directoryPeer.current = null;
     setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …");
     const hostName = normalizePlayerName(playerName, "Spieler 1");
-    let remoteName = "Spieler 2";
-    let remoteColorIndex = selectedColors[1];
-    let attempts = 0;
+    let remoteName = "Spieler 2", remoteColorIndex = defaultColorIndices[1], attempts = 0;
     const startHost = () => {
       attempts += 1;
       try {
-        const p = new Peer(createRoomCode()); peer.current = p;
-        let opened = false;
-        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner"); });
+        const p = new Peer(createRoomCode()); peer.current = p; let opened = false;
+        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner · " + (password ? "Passwortschutz aktiv" : "Ohne Passwort")); });
         p.on("connection", conn => {
-          connection.current = conn;
-          conn.on("open", () => { setStatus("Gegner verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]); publishHud(); });
+          if (connection.current?.open) { conn.close(); return; } connection.current = conn;
           conn.on("data", data => {
-            if (data?.type === "input") remoteInput.current = data.input;
-            if (data?.type === "profile") {
+            if (data?.type === "join-request") {
+              if ((password || "") !== (data.password || "")) { conn.send({ type: "join-rejected", reason: "password" }); return; }
               remoteName = normalizePlayerName(data.name, "Spieler 2");
               if (Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) remoteColorIndex = data.colorIndex;
-              if (world.current.fighters[1]) { world.current.fighters[1].name = remoteName; world.current.fighters[1].colorIndex = remoteColorIndex; publishHud(); }
+              conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0] }); setStatus("Gegner verbunden"); setScreen("game");
+              world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]); publishHud();
             }
+            if (data?.type === "input") remoteInput.current = data.input;
             if (data?.type === "next") advanceRef.current();
           });
           conn.on("close", () => setStatus("Verbindung getrennt"));
         });
-        p.on("error", err => {
-          if (peer.current !== p) return;
-          if (!opened && err.type === "unavailable-id" && attempts < 10) {
-            peer.current = null; p.destroy();
-            setStatus("Code bereits belegt — neuer Code wird gesucht …");
-            startHost();
-          } else if (!opened && err.type === "unavailable-id") {
-            peer.current = null; p.destroy();
-            setStatus("Kein freier 6-stelliger Code gefunden. Bitte erneut versuchen.");
-          } else setStatus("Verbindung fehlgeschlagen: " + err.type);
-        });
-      } catch {
-        if (attempts < 10) startHost();
-        else setStatus("PeerJS konnte nicht gestartet werden.");
-      }
-    };
-    startHost();
+        p.on("error", err => { if (peer.current !== p) return; if (!opened && err.type === "unavailable-id" && attempts < 10) { peer.current = null; p.destroy(); startHost(); } else setStatus("Verbindung fehlgeschlagen: " + err.type); });
+      } catch { if (attempts < 10) startHost(); else setStatus("PeerJS konnte nicht gestartet werden."); }
+    }; startHost();
   }
-  function joinGame() {
-    const code = joinCode.trim();
-    if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
-    setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
+  function joinGame(code = joinCode.trim(), password = "") {
+    code = code.trim(); if (!/^\\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
+    directoryPeer.current?.destroy(); directoryPeer.current = null; setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
         const conn = p.connect(code, { reliable: true }); connection.current = conn;
-        conn.on("open", () => { conn.send({ type: "profile", colorIndex: selectedColors[1], name: normalizePlayerName(playerName, "Spieler 2") }); setStatus("Verbunden"); setScreen("game"); });
+        conn.on("open", () => conn.send({ type: "join-request", password, colorIndex: selectedColors[0], name: normalizePlayerName(playerName, "Spieler 2") }));
         conn.on("data", data => {
+          if (data?.type === "join-rejected") { setPendingRoom(code); setJoinPassword(""); setStatus("Dieser Raum benötigt ein Passwort."); setScreen("password"); }
+          if (data?.type === "join-accepted") { setStatus("Verbunden"); setScreen("game"); world.current = freshWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")]); publishHud(); }
           if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
         });
-        conn.on("error", () => setStatus("Verbindung fehlgeschlagen"));
-        conn.on("close", () => setStatus("Verbindung getrennt"));
+        conn.on("error", () => setStatus("Verbindung fehlgeschlagen")); conn.on("close", () => setStatus("Verbindung getrennt"));
       });
       p.on("error", err => setStatus("Verbindung fehlgeschlagen: " + err.type));
     } catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
-  function localGame() {
-    mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler");
-    world.current = freshWorld([0, 0], 1, selectedColors); publishHud(); setScreen("game");
-  }
+  function localGame() {}
   function disconnect() {
-    connection.current?.close(); peer.current?.destroy(); connection.current = null; peer.current = null;
-    mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu");
-    world.current = freshWorld(); publishHud();
+    connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy(); connection.current = null; peer.current = null; directoryPeer.current = null;
+    mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = freshWorld(); publishHud();
   }
   async function copyRoom() {
-    try { await navigator.clipboard.writeText(room); setStatus("Raumcode kopiert"); }
-    catch { setStatus("Raumcode markieren und kopieren"); }
+    try { await navigator.clipboard.writeText(room); setStatus("Raumcode kopiert"); } catch { setStatus("Raumcode markieren und kopieren"); }
   }
 
   useEffect(() => {
