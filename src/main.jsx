@@ -292,7 +292,7 @@ function App() {
       w.playing = false; w.result = winner; w.scores[winner]++; w.matchOver = w.scores[winner] >= 2;
     }
     function strike(a, d, type) {
-      const dx = d.x - a.x, reach = type === "kick" ? 168 : 129;
+      const dx = d.x - a.x, reach = type === "kick" ? 168 : 140;
       const crouched = d.crouchAmount > .65;
       const targetTop = d.y - (crouched ? 100 : 200);
       const hitCenter = a.y - (type === "kick" ? 58 : 140);
