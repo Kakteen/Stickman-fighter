@@ -70,7 +70,7 @@ const defaultPlayerNames = ["NEON", "RIOT"];
 const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
 const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i]) => ({ i, colorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, damageFreeTime: 0, hit: false, walk: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames) => ({
   fighters: [createFighter(0, 320, colorIndices[0], names[0]), createFighter(1, 2240, colorIndices[1], names[1])], scores: [...scores], round, elapsed: 0,
   playing: true, result: null, matchOver: false, prev: [{}, {}],
@@ -313,6 +313,8 @@ function App() {
       if (Math.abs(dx) > reach || !hitsVertically || dx * a.face < 0) return;
       const damage = type === "kick" ? (crouched ? 28 : 14) : 9;
       d.hp = Math.max(0, d.hp - damage);
+      d.damageFreeTime = 0;
+      d.punchCooldown = Math.max(d.punchCooldown, 1); d.kickCooldown = Math.max(d.kickCooldown, 1);
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
       d.ground = false; d.flash = 0.18;
       const hitX = d.x, hitY = d.y - (crouched ? 55 : 105), hitColor = fighterColor(a);
@@ -327,7 +329,7 @@ function App() {
       }
     }
     let particles = [], hitEffectId = 0, lastHitEffectId = 0;
-    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0, crouch: 0 };
+    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0, crouch: 0, duckPulse: 0, duckRoll: .25, duckCycle: 4, playerPunches: 0, lastPlayerAttack: null };
     function starBurst(x, y, color) {
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
@@ -368,10 +370,35 @@ function App() {
         if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 3 * settings.attackWaitMultiplier; }
         else if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = 1 * settings.attackWaitMultiplier; }
       }
-      const dxToPlayer = Math.abs(player.x - bot.x);
-      if (player.attack === "punch" && player.attackTime > 0 && player.attackTime <= 320 && dxToPlayer <= 220) botBrain.crouch = Math.max(botBrain.crouch, .34);
-      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch: botBrain.crouch > 0 };
-      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt); botBrain.crouch = Math.max(0, botBrain.crouch - dt);
+      const playerAttack = player.attackTime > 0 ? player.attack : null;
+      if (playerAttack !== botBrain.lastPlayerAttack) {
+        if (playerAttack === "punch") {
+          botBrain.playerPunches += 1;
+          if (botDifficulty === "schwer" && botBrain.playerPunches % 2 === 0) botBrain.duckPulse = Math.max(botBrain.duckPulse, .55);
+        }
+        botBrain.lastPlayerAttack = playerAttack;
+      }
+      botBrain.duckPulse = Math.max(0, botBrain.duckPulse - dt);
+      let crouch = false;
+      if (botDifficulty === "leicht") {
+        botBrain.duckRoll -= dt;
+        if (botBrain.duckRoll <= 0) {
+          botBrain.duckRoll = .25;
+          if (Math.random() < .3) botBrain.duckPulse = Math.max(botBrain.duckPulse, .25);
+        }
+        crouch = botBrain.duckPulse > 0;
+      } else if (botDifficulty === "mittel") {
+        botBrain.duckCycle -= dt;
+        if (botBrain.duckCycle <= 0) {
+          botBrain.duckPulse = Math.max(botBrain.duckPulse, 1);
+          botBrain.duckCycle += 4;
+        }
+        crouch = bot.kickCooldown > 0 || botBrain.duckPulse > 0;
+      } else {
+        crouch = bot.punchCooldown <= 0 && (bot.kickCooldown > 0 || botBrain.duckPulse > 0);
+      }
+      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch };
+      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt);
       return input;
     }
     function drawBoxRingBackground(ctx) {
@@ -412,11 +439,13 @@ function App() {
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
         f.crouch = cur.crouch && f.attackTime <= 0;
         f.crouchAmount += ((f.crouch ? 1 : 0) - f.crouchAmount) * Math.min(1, dt * 16);
-        f.vx = move * (f.crouch ? 135 : 330);
+        f.vx = move * (f.crouch ? 90 : 330);
         if (move) f.walk += dt * 10;
         f.landTime = Math.max(0, f.landTime - dt);
         f.punchCooldown = Math.max(0, f.punchCooldown - dt);
         f.kickCooldown = Math.max(0, f.kickCooldown - dt);
+        f.damageFreeTime = (f.damageFreeTime ?? 0) + dt;
+        if (f.damageFreeTime >= 7 && f.hp < 200) f.hp = Math.min(200, f.hp + 10 * dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
         if (cur.jump && !prev.jump && (f.ground || f.jumps < 2)) {
