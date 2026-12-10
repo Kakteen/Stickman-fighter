@@ -97,7 +97,7 @@ function App() {
   const [rooms, setRooms] = useState([]);
   const [arenaChoice, setArenaChoice] = useState(0);
   const [botDifficulty, setBotDifficulty] = useState("mittel");
-  const [localReturnScreen, setLocalReturnScreen] = useState("localMenu"), [arenaReturnScreen, setArenaReturnScreen] = useState("online");
+  const [localReturnScreen, setLocalReturnScreen] = useState("localMenu"), [arenaReturnScreen, setArenaReturnScreen] = useState("online"), [settingsReturnScreen, setSettingsReturnScreen] = useState("online");
   const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
   const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
@@ -131,12 +131,17 @@ function App() {
     const w = world.current;
     setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]), attackCooldowns: w.fighters.map(f => ({ punch: f.punchCooldown ?? 0, kick: f.kickCooldown ?? 0 })) });
   };
+  const createArenaWorld = (scores = [0, 0], round = 1, colors = defaultColorIndices, names = defaultPlayerNames) => {
+    const next = freshWorld(scores, round, colors, names);
+    if (arenaChoice === 1) { next.fighters[0].x = 760; next.fighters[1].x = W - 760; }
+    return next;
+  };
   const advance = () => {
     if (mode.current === "guest") { connection.current?.send({ type: "next" }); return; }
     const w = world.current, scores = [...w.scores], round = w.matchOver ? 1 : w.round + 1;
     const colorIndices = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
     const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
-    world.current = freshWorld(w.matchOver ? [0, 0] : scores, round, colorIndices, names);
+    world.current = createArenaWorld(w.matchOver ? [0, 0] : scores, round, colorIndices, names);
     publishHud();
   };
   advanceRef.current = advance;
@@ -164,7 +169,7 @@ function App() {
     const old = world.current;
     const colors = old.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
     const names = old.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
-    world.current = freshWorld(scores, round, colors, names);
+    world.current = createArenaWorld(scores, round, colors, names);
     readyRef.current = [false, false]; setReadyFlags([false, false]);
     rematchRef.current = [false, false]; setRematchVotes([false, false]);
     setScreen("game"); publishHud();
@@ -176,7 +181,7 @@ function App() {
     if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
   }
   function voteForRematch(player) {
-    if (mode.current === "local") { const w = world.current; const colors = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]); const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]); world.current = freshWorld([0, 0], 1, colors, names); publishHud(); return; }
+    if (mode.current === "local") { const w = world.current; const colors = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]); const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]); world.current = createArenaWorld([0, 0], 1, colors, names); publishHud(); return; }
     const next = [...rematchRef.current]; next[player] = true; rematchRef.current = next; setRematchVotes(next);
     connection.current?.send({ type: "rematch-vote", player });
     if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
@@ -198,8 +203,8 @@ function App() {
             if (data?.type === "join-request") {
               remoteName = normalizePlayerName(data.name, "Spieler 2");
               if (Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) remoteColorIndex = data.colorIndex;
-              conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0] });
-              world.current = freshWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]);
+              conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0], arenaChoice });
+              world.current = createArenaWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName]);
               readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]);
               setStatus("Beide Spieler müssen bereit klicken."); setScreen("ready"); publishHud();
             }
@@ -231,7 +236,8 @@ function App() {
         conn.on("data", data => {
           if (data?.type === "join-rejected") { setStatus(data.reason === "full" ? "Dieser Raum ist bereits voll." : "Beitritt nicht möglich."); setScreen("online"); conn.close(); p.destroy(); if (connection.current === conn) connection.current = null; if (peer.current === p) peer.current = null; }
           if (data?.type === "join-accepted") {
-            world.current = freshWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")]);
+            if (Number.isInteger(data.arenaChoice)) setArenaChoice(data.arenaChoice);
+            world.current = createArenaWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")]);
             readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]);
             setStatus("Beide Spieler müssen bereit klicken."); setScreen("ready"); publishHud();
           }
@@ -245,11 +251,11 @@ function App() {
       p.on("error", err => setStatus("Verbindung fehlgeschlagen: " + err.type));
     } catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
-  function localGame() { mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler"); world.current = freshWorld([0, 0], 1, selectedColors, ["Spieler 1", "Spieler 2"]); publishHud(); setScreen("game"); }
-  function startBotGame() { mode.current = "bot"; setOnlineMode("local"); setStatus("Lokal · Bot · " + botDifficulty); const labels = { leicht: "LEICHT", mittel: "MITTEL", schwer: "SCHWER" }; world.current = freshWorld([0, 0], 1, selectedColors, [normalizePlayerName(playerName, "Spieler 1"), "BOT · " + labels[botDifficulty]]); publishHud(); setScreen("game"); }
+  function localGame() { mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler"); world.current = createArenaWorld([0, 0], 1, selectedColors, ["Spieler 1", "Spieler 2"]); publishHud(); setScreen("game"); }
+  function startBotGame() { mode.current = "bot"; setOnlineMode("local"); setStatus("Lokal · Bot · " + botDifficulty); const labels = { leicht: "LEICHT", mittel: "MITTEL", schwer: "SCHWER" }; world.current = createArenaWorld([0, 0], 1, selectedColors, [normalizePlayerName(playerName, "Spieler 1"), "BOT · " + labels[botDifficulty]]); publishHud(); setScreen("game"); }
   function disconnect() {
     connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy(); connection.current = null; peer.current = null; directoryPeer.current = null;
-    mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = freshWorld(); publishHud();
+    mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = createArenaWorld(); publishHud();
   }
   async function copyRoom() {
     try { await navigator.clipboard.writeText(room); setStatus("Raumcode kopiert"); } catch { setStatus("Raumcode markieren und kopieren"); }
@@ -288,6 +294,7 @@ function App() {
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
     const canvas = canvasRef.current, ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
     const backgroundCanvas = document.createElement("canvas"), backgroundCtx = backgroundCanvas.getContext("2d", { alpha: false });
+    const activePlatforms = arenaChoice === 1 ? [] : platforms;
     let renderScaleX = 1, renderScaleY = 1, resizeObserver = null;
     let raf, last = performance.now(), lastNet = 0, lastHud = 0;
     function attack(f, type) { const cooldownKey = type === "punch" ? "punchCooldown" : "kickCooldown"; if (f.attackTime > 0 || f[cooldownKey] > 0) return; f[cooldownKey] = type === "punch" ? .5 : 1.5; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
@@ -320,7 +327,7 @@ function App() {
       }
     }
     let particles = [], slowMotionTime = 0, hitEffectId = 0, lastHitEffectId = 0;
-    const botBrain = { think: 0, move: 0, punch: 0, kick: 0, jump: 0 };
+    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0 };
     function starBurst(x, y, color) {
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
@@ -343,23 +350,52 @@ function App() {
     }
     function botInput(dt) {
       const settings = {
-        leicht: { reaction: .72, preferred: 135, punchRange: 105, kickRange: 132, attackChance: .58, jumpChance: .18 },
-        mittel: { reaction: .40, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 },
-        schwer: { reaction: .18, preferred: 104, punchRange: 138, kickRange: 165, attackChance: .98, jumpChance: .68 },
+        leicht: { reaction: .72, attackWaitMultiplier: 2, preferred: 135, punchRange: 105, kickRange: 132, attackChance: .58, jumpChance: .18 },
+        mittel: { reaction: .40, attackWaitMultiplier: 1.5, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 },
+        schwer: { reaction: .18, attackWaitMultiplier: 1, preferred: 104, punchRange: 138, kickRange: 165, attackChance: .98, jumpChance: .68 },
       }[botDifficulty] || { reaction: .40, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 };
       const bot = world.current.fighters[1], player = world.current.fighters[0];
-      botBrain.think -= dt;
+      botBrain.think -= dt; botBrain.attackWait = Math.max(0, botBrain.attackWait - dt);
       if (botBrain.think <= 0) {
         botBrain.think = settings.reaction * (.78 + Math.random() * .44);
         const dx = player.x - bot.x, distance = Math.abs(dx), direction = Math.sign(dx);
         botBrain.move = distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
         if (player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
-        if (distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) botBrain.kick = .07;
-        else if (distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) botBrain.punch = .07;
+        if (botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 1.5 * settings.attackWaitMultiplier; }
+        else if (botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = .5 * settings.attackWaitMultiplier; }
       }
       const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch: false };
       botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt);
       return input;
+    }
+    function drawBoxRingBackground(ctx) {
+      ctx.clearRect(0, 0, W, H);
+      const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#171b2c"); bg.addColorStop(.58, "#292337"); bg.addColorStop(1, "#10131b");
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      for (let light = 0; light < 7; light++) {
+        const x = 170 + light * 370; ctx.globalAlpha = .11; ctx.fillStyle = light % 2 ? "#f5d9a1" : "#c8ddff";
+        ctx.beginPath(); ctx.moveTo(x - 24, 0); ctx.lineTo(x + 24, 0); ctx.lineTo(x + 230, FLOOR - 160); ctx.lineTo(x - 230, FLOOR - 160); ctx.closePath(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#151722"; ctx.fillRect(0, 530, W, 660);
+      for (let row = 0; row < 6; row++) for (let seat = 0; seat < 115; seat++) {
+        const x = seat * 23 + (row % 2) * 11, y = 610 + row * 82 + (seat % 3) * 5;
+        ctx.fillStyle = (seat + row) % 4 === 0 ? "#9a4054" : (seat + row) % 3 === 0 ? "#405a77" : "#343543";
+        ctx.beginPath(); ctx.arc(x, y, 7 + (seat % 2), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#20232d"; ctx.fillRect(0, FLOOR, W, H - FLOOR);
+      ctx.fillStyle = "#335568"; ctx.fillRect(430, 760, W - 860, FLOOR - 760);
+      ctx.strokeStyle = "#b8c2c8"; ctx.lineWidth = 8; ctx.strokeRect(430, 760, W - 860, FLOOR - 760);
+      ctx.fillStyle = "#d8d1bc"; ctx.globalAlpha = .16; ctx.fillRect(448, 778, W - 896, FLOOR - 796); ctx.globalAlpha = 1;
+      for (let rope = 0; rope < 4; rope++) {
+        const y = 820 + rope * 118; ctx.beginPath(); ctx.moveTo(420, y); ctx.lineTo(W - 420, y); ctx.strokeStyle = rope === 0 ? "#f3eee1" : rope === 3 ? "#e9566b" : "#e2e4df"; ctx.lineWidth = rope === 3 ? 9 : 7; ctx.stroke();
+      }
+      for (const x of [430, W - 430]) {
+        ctx.fillStyle = x < W / 2 ? "#c9465b" : "#426cc0"; ctx.fillRect(x - 20, 690, 40, FLOOR - 640);
+        ctx.fillStyle = "#e9e3d3"; ctx.fillRect(x - 30, 690, 60, 65);
+      }
+      ctx.fillStyle = "#151722"; ctx.fillRect(0, FLOOR + 18, W, H - FLOOR - 18);
+      ctx.fillStyle = "#d5d9dc"; ctx.globalAlpha = .45; ctx.fillRect(0, FLOOR + 18, W, 3); ctx.globalAlpha = 1;
     }
     function step(dt, inputs) {
       const w = world.current; if (!w.playing) return;
@@ -384,11 +420,11 @@ function App() {
         }
         if (cur.punch && !prev.punch) attack(f, "punch");
         if (cur.kick && !prev.kick) attack(f, "kick");
-        f.x = Math.max(110, Math.min(W - 110, f.x + f.vx * dt));
+        f.x = Math.max(arenaChoice === 1 ? 480 : 110, Math.min(W - (arenaChoice === 1 ? 480 : 110), f.x + f.vx * dt));
         const oldY = f.y, wasGrounded = f.ground;
         f.vy += 1500 * dt; f.y += f.vy * dt; f.ground = false;
         if (f.vy >= 0) {
-          const landed = platforms.find(p => oldY <= p.y && f.y >= p.y && f.x + 36 > p.x && f.x - 36 < p.x + p.w);
+          const landed = activePlatforms.find(p => oldY <= p.y && f.y >= p.y && f.x + 36 > p.x && f.x - 36 < p.x + p.w);
           if (landed) { f.y = landed.y; f.vy = 0; f.ground = true; }
           else if (f.y >= FLOOR) { f.y = FLOOR; f.vy = 0; f.ground = true; }
         }
@@ -535,6 +571,7 @@ function App() {
     function drawStaticBackground(targetCtx) {
       const ctx = targetCtx;
       ctx.clearRect(0, 0, W, H);
+      if (arenaChoice === 1) { drawBoxRingBackground(ctx); return; }
       const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#1c2131"); bg.addColorStop(1, "#11141b");
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       for (let i = 0; i < 30; i++) {
@@ -593,7 +630,7 @@ function App() {
         const local = inputFor(keys.current, 0, bindings, currentMode !== "local"), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings, false) : remoteInput.current;
         step(dt, [local, remote]);
       } else if (currentMode === "bot") {
-        const human = inputFor(keys.current, 0, localControlBindingsRef.current, false);
+        const human = inputFor(keys.current, 0, controlBindingsRef.current, true);
         step(dt, [human, botInput(dt)]);
       } else if (currentMode === "guest") {
         const effect = world.current.hitEffect;
@@ -618,7 +655,7 @@ function App() {
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
   const winner = hud.result === null ? "" : hud.names?.[hud.result] || (hud.result === 0 ? "NEON" : "RIOT");
-  const hudBindings = mode.current === "bot" ? [localControlBindings[0], { punch: "BOT", kick: "BOT" }] : onlineMode === "local" ? localControlBindings : controlBindings;
+  const hudBindings = mode.current === "bot" ? [controlBindings[0], { punch: "BOT", kick: "BOT" }] : onlineMode === "local" ? localControlBindings : controlBindings;
   const continueRound = () => voteForRematch(onlineMode === "host" ? 0 : 1);
   const selfIndex = onlineMode === "host" ? 0 : 1;
 
@@ -639,7 +676,7 @@ function App() {
           </>}
           {screen === "botMenu" && <><div className="eyebrow">LOKAL · GEGEN EINEN BOT</div><h2 className="settings-title">BOT-ARENA</h2>
             
-            <div className="online-options"><button className="primary" onClick={() => setScreen("botDifficulty")}>BOTS</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("botMenu"); setScreen("arena"); }}>ARENA</button></div>
+            <div className="online-options"><button className="primary" onClick={() => setScreen("botDifficulty")}>BOTS</button><button className="secondary" onClick={() => { setSettingsReturnScreen("botMenu"); setScreen("onlineSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("botMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("botMenu"); setScreen("arena"); }}>ARENA</button></div>
             <p>Wähle die Bot-Stärke und starte ein lokales Duell.</p>
             <div className="settings-actions"><button className="secondary" onClick={() => setScreen("localMode")}>ZURÜCK</button></div>
           </>}
@@ -671,7 +708,7 @@ function App() {
           </>}
           {screen === "online" && <><div className="eyebrow">ONLINE · 1 VS 1</div><h2 className="settings-title">ONLINE-LOBBY</h2>
             <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" /></label>
-            <div className="online-options"><button className="primary" onClick={() => setScreen("create")}>RAUM ERSTELLEN</button><button className="secondary" onClick={() => setScreen("onlineSettings")}>EINSTELLUNGEN</button><button className="secondary" onClick={() => setScreen("colors")}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("online"); setScreen("arena"); }}>ARENA</button></div>
+            <div className="online-options"><button className="primary" onClick={() => setScreen("create")}>RAUM ERSTELLEN</button><button className="secondary" onClick={() => { setSettingsReturnScreen("online"); setScreen("onlineSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => setScreen("colors")}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("online"); setScreen("arena"); }}>ARENA</button></div>
             <div className="room-browser"><div className="room-browser-heading"><strong>RÄUME</strong><button className="text-button" onClick={refreshRooms}>AKTUALISIEREN ↻</button></div>
               {rooms.length ? <div className="room-list">{rooms.map(item => <button className="room-card" key={item.id} onClick={() => joinGame(item.id)}><span>RAUM {item.id}</span><b>BEITRETEN →</b></button>)}</div> : <div className="room-empty">Keine Räume sichtbar. Alternativ einen Code eingeben.</div>}
               <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="6-stelliger Zahlencode" /><button className="secondary" onClick={() => joinGame()}>BEITRETEN</button></div>
@@ -694,15 +731,15 @@ function App() {
               {attackActions.map(action => { const waiting = bindingCapture?.scope !== "local" && bindingCapture?.player === 0 && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(0, action.key)}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[0][action.key])}</button></div>; })}
             </div>
             <div className="settings-message">{settingsMessage || "Steuerung wird auf diesem Gerät gespeichert."}</div><div className="settings-future"><span>WEITERE SEKTOREN</span><strong>FOLGEN SPÄTER</strong></div>
-            <div className="settings-actions"><button className="secondary" onClick={resetControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen("online")}>ZURÜCK</button></div>
+            <div className="settings-actions"><button className="secondary" onClick={resetControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen(settingsReturnScreen)}>ZURÜCK</button></div>
           </>}
           {screen === "colors" && <><div className="eyebrow">MINECRAFT · 16 FARBEN</div><h2 className="color-title">DEINE CHARAKTERFARBE</h2><p>Diese Farbe wird für deinen Online-Charakter verwendet.</p>
             <div className="palette-grid">{minecraftColors.map((entry, index) => <button key={entry.name} className={selectedColors[0] === index ? "color-swatch selected" : "color-swatch"} onClick={() => setSelectedColors(current => [index, current[1]])} aria-label={entry.name} aria-pressed={selectedColors[0] === index}><i style={{ backgroundColor: entry.hex }} /><span>{entry.name}</span></button>)}</div>
             <div className="color-picker-actions"><button className="primary" onClick={() => setScreen("online")}>ZURÜCK</button></div>
           </>}
-          {screen === "arena" && <><div className="eyebrow">ARENA-AUSWAHL</div><h2 className="settings-title">SPIELWELT</h2><p>Wähle eine Spielwelt. Weitere Arenen kommen später hinzu.</p>
-            <button className="arena-preview-card selected" onClick={() => setArenaChoice(0)}><div className="arena-preview-image"><span className="preview-platform p1"></span><span className="preview-platform p2"></span><span className="preview-platform p3"></span><span className="preview-fighter"></span></div><strong>NEON ARENA</strong><small>{arenaChoice === 0 ? "AUSGEWÄHLT" : "VERFÜGBAR"}</small></button>
-            <div className="settings-actions"><button className="primary" onClick={() => setScreen(arenaReturnScreen)}>ZURÜCK</button></div>
+          {screen === "arena" && <><div className="eyebrow">ARENA-AUSWAHL</div><h2 className="settings-title">SPIELWELT</h2><p>Wähle eine Spielwelt aus.</p>
+            <button className={arenaChoice === 0 ? "arena-preview-card selected" : "arena-preview-card"} onClick={() => setArenaChoice(0)}><div className="arena-preview-image"><span className="preview-platform p1"></span><span className="preview-platform p2"></span><span className="preview-platform p3"></span><span className="preview-fighter"></span></div><strong>NEON ARENA</strong><small>{arenaChoice === 0 ? "AUSGEWÄHLT" : "AUSWÄHLEN"}</small></button>
+            <button className={arenaChoice === 1 ? "arena-preview-card selected" : "arena-preview-card"} onClick={() => setArenaChoice(1)}><div className="arena-preview-image boxring-preview"><span className="boxring-ring"></span><i className="boxring-post left"></i><i className="boxring-post right"></i></div><strong>BOXRING</strong><small>{arenaChoice === 1 ? "AUSGEWÄHLT" : "AUSWÄHLEN"}</small></button><div className="settings-actions"><button className="primary" onClick={() => setScreen(arenaReturnScreen)}>ZURÜCK</button></div>
           </>}
         </div></div>}
         {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{onlineMode === "local" ? "Der Kampf ist vorbei." : "Beide Spieler müssen Rematch wählen, um ein neues Match zu starten."}</p><div className="round-actions">{onlineMode !== "local" && <div className="rematch-vote"><div className="vote-count">{rematchVotes.filter(Boolean).length}/2</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div>}<button className="secondary" onClick={disconnect}>HAUPTMENÜ</button></div></div></div>}
