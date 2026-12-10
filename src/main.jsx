@@ -380,9 +380,14 @@ function App() {
       botBrain.think -= dt; botBrain.attackWait = Math.max(0, botBrain.attackWait - dt);
       if (botBrain.think <= 0) {
         botBrain.think = settings.reaction * (.78 + Math.random() * .44);
-        botBrain.move = fleeing || retreatingOnCooldown
-          ? (direction ? -direction : (bot.x > W / 2 ? 1 : -1))
-          : distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
+        const runDirection = direction ? -direction : (bot.x > W / 2 ? 1 : -1);
+        botBrain.move = fleeing
+          ? runDirection
+          : retreatingOnCooldown
+            ? botDifficulty === "schwer"
+              ? (bot.punchCooldown <= 0 && distance > settings.punchRange ? direction : distance < 145 ? runDirection : 0)
+              : runDirection
+            : distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
 
         if (fleeing && arenaChoice === 0 && activePlatforms.length) {
           const highestY = Math.min(...activePlatforms.map(p => p.y));
@@ -420,8 +425,16 @@ function App() {
 
         if (!fleeing && player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
         const mayAttack = !fleeing || distance <= Math.max(settings.punchRange, settings.kickRange);
-        if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 3 * settings.attackWaitMultiplier; }
-        else if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = 1 * settings.attackWaitMultiplier; }
+        const canAct = mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0;
+        const canPunch = canAct && distance <= settings.punchRange && bot.punchCooldown <= 0;
+        const canKick = canAct && distance <= settings.kickRange && bot.kickCooldown <= 0;
+        if (botDifficulty === "schwer" && canPunch && Math.random() < settings.attackChance) {
+          botBrain.punch = .07; botBrain.attackWait = .2;
+        } else if (canKick && Math.random() < settings.attackChance) {
+          botBrain.kick = .07; botBrain.attackWait = botDifficulty === "schwer" ? .3 : 3 * settings.attackWaitMultiplier;
+        } else if (canPunch && Math.random() < settings.attackChance) {
+          botBrain.punch = .07; botBrain.attackWait = botDifficulty === "schwer" ? .2 : 1 * settings.attackWaitMultiplier;
+        }
       }
 
       const playerAttack = player.attackTime > 0 ? player.attack : null;
@@ -530,7 +543,6 @@ function App() {
         }
         f.flash = Math.max(0, f.flash - dt); w.prev[i] = { ...cur };
       }
-      if (w.elapsed >= 99) finish(w.fighters[0].hp >= w.fighters[1].hp ? 0 : 1);
     }
     function line(x1, y1, x2, y2, width, color) {
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = width; ctx.lineCap = "round"; ctx.strokeStyle = color; ctx.stroke();
