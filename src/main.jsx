@@ -297,7 +297,7 @@ function App() {
     const activePlatforms = arenaChoice === 1 ? [] : platforms;
     let renderScaleX = 1, renderScaleY = 1, resizeObserver = null;
     let raf, last = performance.now(), lastNet = 0, lastHud = 0;
-    function attack(f, type) { const cooldownKey = type === "punch" ? "punchCooldown" : "kickCooldown"; if (f.attackTime > 0 || f[cooldownKey] > 0) return; f[cooldownKey] = type === "punch" ? .5 : 1.5; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
+    function attack(f, type) { const cooldownKey = type === "punch" ? "punchCooldown" : "kickCooldown"; if (f.attackTime > 0 || f[cooldownKey] > 0) return; f[cooldownKey] = type === "punch" ? 1 : 3; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
     function finish(winner) {
       const w = world.current; if (!w.playing) return;
       w.playing = false; w.result = winner; w.scores[winner]++; w.matchOver = w.scores[winner] >= 2;
@@ -316,7 +316,7 @@ function App() {
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
       d.ground = false; d.flash = 0.18;
       const hitX = d.x, hitY = d.y - (crouched ? 55 : 105), hitColor = fighterColor(a);
-      starBurst(hitX, hitY, hitColor); slowMotionTime = 1;
+      starBurst(hitX, hitY, hitColor);
       world.current.hitEffect = { id: ++hitEffectId, x: hitX, y: hitY, color: hitColor };
       if (d.hp <= 0) finish(a.i);
     }
@@ -326,8 +326,8 @@ function App() {
         particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 45, life: .45, color, size: 2 + Math.random() * 3 });
       }
     }
-    let particles = [], slowMotionTime = 0, hitEffectId = 0, lastHitEffectId = 0;
-    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0 };
+    let particles = [], hitEffectId = 0, lastHitEffectId = 0;
+    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0, crouch: 0 };
     function starBurst(x, y, color) {
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
@@ -353,19 +353,25 @@ function App() {
         leicht: { reaction: .72, attackWaitMultiplier: 2, preferred: 135, punchRange: 105, kickRange: 132, attackChance: .58, jumpChance: .18 },
         mittel: { reaction: .40, attackWaitMultiplier: 1.5, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 },
         schwer: { reaction: .18, attackWaitMultiplier: 1, preferred: 104, punchRange: 138, kickRange: 165, attackChance: .98, jumpChance: .68 },
-      }[botDifficulty] || { reaction: .40, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 };
+      }[botDifficulty] || { reaction: .40, attackWaitMultiplier: 1.5, preferred: 118, punchRange: 126, kickRange: 155, attackChance: .82, jumpChance: .42 };
       const bot = world.current.fighters[1], player = world.current.fighters[0];
       botBrain.think -= dt; botBrain.attackWait = Math.max(0, botBrain.attackWait - dt);
       if (botBrain.think <= 0) {
         botBrain.think = settings.reaction * (.78 + Math.random() * .44);
         const dx = player.x - bot.x, distance = Math.abs(dx), direction = Math.sign(dx);
-        botBrain.move = distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
+        const fleeing = bot.hp <= 60 && distance < 900;
+        botBrain.move = fleeing
+          ? (direction ? -direction : (bot.x > W / 2 ? 1 : -1))
+          : distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
         if (player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
-        if (botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 1.5 * settings.attackWaitMultiplier; }
-        else if (botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = .5 * settings.attackWaitMultiplier; }
+        const mayAttack = !fleeing || distance < 100;
+        if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 3 * settings.attackWaitMultiplier; }
+        else if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = 1 * settings.attackWaitMultiplier; }
       }
-      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch: false };
-      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt);
+      const dxToPlayer = Math.abs(player.x - bot.x);
+      if (player.attack === "punch" && player.attackTime > 0 && player.attackTime <= 320 && dxToPlayer <= 220) botBrain.crouch = Math.max(botBrain.crouch, .34);
+      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch: botBrain.crouch > 0 };
+      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt); botBrain.crouch = Math.max(0, botBrain.crouch - dt);
       return input;
     }
     function drawBoxRingBackground(ctx) {
@@ -622,8 +628,7 @@ function App() {
     function loop(now) {
       const realDt = Math.min(.033, (now - last) / 1000 || 0); last = now;
       if (screen !== "game") { draw(); return; }
-      const dt = realDt * (slowMotionTime > 0 ? .28 : 1);
-      slowMotionTime = Math.max(0, slowMotionTime - realDt);
+      const dt = realDt;
       const currentMode = mode.current;
       if (currentMode === "local" || currentMode === "host") {
         const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
@@ -634,7 +639,7 @@ function App() {
         step(dt, [human, botInput(dt)]);
       } else if (currentMode === "guest") {
         const effect = world.current.hitEffect;
-        if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); slowMotionTime = 1; }
+        if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); }
         connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
       }
       if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
