@@ -389,7 +389,7 @@ function App() {
               : runDirection
             : distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
 
-        if (fleeing && arenaChoice === 0 && activePlatforms.length) {
+        if ((fleeing || (botDifficulty === "schwer" && retreatingOnCooldown)) && arenaChoice === 0 && activePlatforms.length) {
           const highestY = Math.min(...activePlatforms.map(p => p.y));
           const playerOnTopLayer = player.ground && Math.abs(player.y - highestY) < 24 &&
             activePlatforms.some(p => p.y === highestY && player.x + 36 > p.x && player.x - 36 < p.x + p.w);
