@@ -634,7 +634,7 @@ function App() {
           </>}
           {screen === "create" && <><div className="eyebrow">ONLINE · NEUER RAUM</div><h2 className="settings-title">RAUM ERSTELLEN</h2><p>Erstelle einen Raum und teile den sechsstelligen Raumcode mit deinem Gegner.</p>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
-            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("online")}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM STARTEN</button></div><div className="status">{status}</div>
+            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("online")}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM ERSTELLEN</button></div><div className="status">{status}</div>
           </>}
           {screen === "ready" && <><div className="eyebrow">ONLINE · RAUM {room || joinCode}</div><h2 className="settings-title">BEREIT?</h2><p>Der Kampf startet, sobald beide Spieler bereit sind.</p>
             <div className="ready-count">{readyFlags.filter(Boolean).length}/2 BEREIT</div>
