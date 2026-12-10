@@ -301,7 +301,10 @@ function App() {
       const damage = type === "kick" ? (crouched ? 28 : 14) : 9;
       d.hp = Math.max(0, d.hp - damage);
       d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
-      d.ground = false; d.flash = 0.18;\n      const hitX = d.x, hitY = d.y - (crouched ? 55 : 105), hitColor = fighterColor(a);\n      starBurst(hitX, hitY, hitColor); slowMotionTime = 1;\n      world.current.hitEffect = { id: ++hitEffectId, x: hitX, y: hitY, color: hitColor };
+      d.ground = false; d.flash = 0.18;
+      const hitX = d.x, hitY = d.y - (crouched ? 55 : 105), hitColor = fighterColor(a);
+      starBurst(hitX, hitY, hitColor); slowMotionTime = 1;
+      world.current.hitEffect = { id: ++hitEffectId, x: hitX, y: hitY, color: hitColor };
       if (d.hp <= 0) finish(a.i);
     }
     function burst(x, y, color) {
@@ -553,14 +556,18 @@ function App() {
     function loop(now) {
       const realDt = Math.min(.033, (now - last) / 1000 || 0); last = now;
       if (screen !== "game") { draw(); return; }
-      const dt = realDt * (slowMotionTime > 0 ? .28 : 1);\n      slowMotionTime = Math.max(0, slowMotionTime - realDt);
+      const dt = realDt * (slowMotionTime > 0 ? .28 : 1);
+      slowMotionTime = Math.max(0, slowMotionTime - realDt);
       const currentMode = mode.current;
       if (currentMode === "local" || currentMode === "host") {
         const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
         const local = inputFor(keys.current, 0, bindings, currentMode !== "local"), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings, false) : remoteInput.current;
         step(dt, [local, remote]);
       } else if (currentMode === "guest") {
-        const effect = world.current.hitEffect;\n        if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); slowMotionTime = 1; }\n        connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });\n      }
+        const effect = world.current.hitEffect;
+        if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); slowMotionTime = 1; }
+        connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
+      }
       if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
         const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, hitEffect: w.hitEffect } }); lastNet = now;
       }
