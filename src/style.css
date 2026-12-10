@@ -99,3 +99,11 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 .attack-icon{font:15px/1 system-ui,sans-serif}
 .attack-hint kbd{color:#d8ff55;font:500 8px/1 var(--mono);letter-spacing:.02em}
 @media(max-width:700px){.attack-hints{gap:4px;margin-top:5px}.attack-hint{width:32px;height:32px}.attack-icon{font-size:13px}.attack-hint kbd{font-size:7px}}
+
+.brand-hidden{visibility:hidden}
+.menu-title{height:60px;margin:0 2px 14px;display:flex;align-items:center;justify-content:center;gap:.22em;color:#f3f1e9;font:900 clamp(34px,5vw,58px)/1 var(--display);letter-spacing:.045em;text-transform:uppercase}
+.menu-title span{color:var(--lime)}
+.attack-hint{width:68px;height:68px}
+.attack-icon{font-size:27px}
+.attack-hint kbd{font-size:14px}
+@media(max-width:700px){.menu-title{height:46px;margin-bottom:9px;font-size:clamp(28px,7vw,42px)}.attack-hint{width:58px;height:58px}.attack-icon{font-size:23px}.attack-hint kbd{font-size:12px}}
