@@ -662,12 +662,12 @@ function App() {
               {attackActions.map(action => { const waiting = bindingCapture?.scope === "local" && bindingCapture?.player === settingsPlayer && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(settingsPlayer, action.key, "local")}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(localControlBindings[settingsPlayer][action.key])}</button></div>; })}
             </div>
             <div className="settings-message">{settingsMessage || (settingsPlayer === 0 ? "Standard: W/A/D/S · 1 schlagen · 2 treten" : "Standard: Pfeiltasten · 8 schlagen · 9 treten")}</div>
-            <div className="settings-actions"><button className="secondary" onClick={resetLocalControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen("localMenu")}>ZURÜCK</button></div>
+            <div className="settings-actions"><button className="secondary" onClick={resetLocalControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen(localReturnScreen)}>ZURÜCK</button></div>
           </>}
           {screen === "localColors" && <><div className="eyebrow">LOKALES SPIEL · MINECRAFT-FARBEN</div><h2 className="color-title">SPIELER {colorPlayer + 1}</h2>
             <div className="color-player-tabs">{[0, 1].map(player => <button key={player} className={colorPlayer === player ? "color-player-tab active" : "color-player-tab"} onClick={() => setColorPlayer(player)}><i style={{ backgroundColor: minecraftColors[selectedColors[player]].hex }} /> SPIELER {player + 1}</button>)}</div>
             <div className="palette-grid">{minecraftColors.map((entry, index) => <button key={entry.name} className={selectedColors[colorPlayer] === index ? "color-swatch selected" : "color-swatch"} onClick={() => setSelectedColors(current => current.map((value, player) => player === colorPlayer ? index : value))} aria-label={entry.name + " für Spieler " + (colorPlayer + 1)} aria-pressed={selectedColors[colorPlayer] === index}><i style={{ backgroundColor: entry.hex }} /><span>{entry.name}</span></button>)}</div>
-            <div className="color-picker-actions"><button className="primary" onClick={() => setScreen("localMenu")}>ZURÜCK</button></div>
+            <div className="color-picker-actions"><button className="primary" onClick={() => setScreen(localReturnScreen)}>ZURÜCK</button></div>
           </>}
           {screen === "online" && <><div className="eyebrow">ONLINE · 1 VS 1</div><h2 className="settings-title">ONLINE-LOBBY</h2>
             <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" /></label>
@@ -702,7 +702,7 @@ function App() {
           </>}
           {screen === "arena" && <><div className="eyebrow">ARENA-AUSWAHL</div><h2 className="settings-title">SPIELWELT</h2><p>Wähle eine Spielwelt. Weitere Arenen kommen später hinzu.</p>
             <button className="arena-preview-card selected" onClick={() => setArenaChoice(0)}><div className="arena-preview-image"><span className="preview-platform p1"></span><span className="preview-platform p2"></span><span className="preview-platform p3"></span><span className="preview-fighter"></span></div><strong>NEON ARENA</strong><small>{arenaChoice === 0 ? "AUSGEWÄHLT" : "VERFÜGBAR"}</small></button>
-            <div className="settings-actions"><button className="primary" onClick={() => setScreen("online")}>ZURÜCK</button></div>
+            <div className="settings-actions"><button className="primary" onClick={() => setScreen(arenaReturnScreen)}>ZURÜCK</button></div>
           </>}
         </div></div>}
         {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{onlineMode === "local" ? "Der Kampf ist vorbei." : "Beide Spieler müssen Rematch wählen, um ein neues Match zu starten."}</p><div className="round-actions">{onlineMode !== "local" && <div className="rematch-vote"><div className="vote-count">{rematchVotes.filter(Boolean).length}/2</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div>}<button className="secondary" onClick={disconnect}>HAUPTMENÜ</button></div></div></div>}
