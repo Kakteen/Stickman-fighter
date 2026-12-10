@@ -72,3 +72,6 @@ button{font:800 15px var(--display);letter-spacing:.1em;text-transform:uppercase
 .preview-platform.p1{left:10%;bottom:35px}.preview-platform.p2{left:39%;bottom:63px}.preview-platform.p3{right:8%;bottom:42px}
 .preview-fighter{position:absolute;left:48%;bottom:69px;width:10px;height:10px;border-radius:50%;background:#80c71f;box-shadow:0 12px 0 -3px #80c71f,0 23px 0 -4px #80c71f,0 10px 0 1px #80c71f}
 @media(max-width:700px){.lobby-return{left:auto;right:0;transform:none;padding:7px;font-size:8px}.local-tag{display:none}.main-menu-actions{gap:10px;margin-top:16px}.big-menu-button{min-height:60px;font-size:22px}.online-options{grid-template-columns:repeat(2,minmax(0,1fr))}.room-list{grid-template-columns:1fr}.room-browser{padding:7px}.arena-preview-image{height:80px}}
+
+.lobby-return{left:auto;right:104px;top:0;transform:none}
+@media(max-width:700px){.lobby-return{right:0}}
