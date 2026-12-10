@@ -86,6 +86,7 @@ function App() {
   const mode = useRef("local"), remoteInput = useRef({}), connection = useRef(null), peer = useRef(null), directoryPeer = useRef(null);
   const advanceRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [selectedHeadbandColors, setSelectedHeadbandColors] = useState(defaultHeadbandColorIndices), [colorPlayer, setColorPlayer] = useState(0), [colorTarget, setColorTarget] = useState("character");
   const [controlBindings, setControlBindings] = useState(loadControlBindings);
   const controlBindingsRef = useRef(controlBindings);
@@ -261,9 +262,21 @@ function App() {
     connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy(); connection.current = null; peer.current = null; directoryPeer.current = null;
     mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = createArenaWorld(); publishHud();
   }
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { setStatus("Vollbild ist in diesem Browser nicht verfügbar."); }
+  }
   async function copyRoom() {
     try { await navigator.clipboard.writeText(room); setStatus("Raumcode kopiert"); } catch { setStatus("Raumcode markieren und kopieren"); }
   }
+
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
 
   useEffect(() => {
     const down = e => {
@@ -363,10 +376,11 @@ function App() {
       const bot = world.current.fighters[1], player = world.current.fighters[0];
       const dx = player.x - bot.x, distance = Math.abs(dx), direction = Math.sign(dx);
       const fleeing = bot.hp <= 60 && distance < 900;
+      const retreatingOnCooldown = (botDifficulty === "mittel" || botDifficulty === "schwer") && (bot.punchCooldown > 0 || bot.kickCooldown > 0);
       botBrain.think -= dt; botBrain.attackWait = Math.max(0, botBrain.attackWait - dt);
       if (botBrain.think <= 0) {
         botBrain.think = settings.reaction * (.78 + Math.random() * .44);
-        botBrain.move = fleeing
+        botBrain.move = fleeing || retreatingOnCooldown
           ? (direction ? -direction : (bot.x > W / 2 ? 1 : -1))
           : distance > settings.preferred ? direction : distance < settings.preferred * .55 ? -direction : 0;
 
@@ -405,7 +419,7 @@ function App() {
         }
 
         if (!fleeing && player.y < bot.y - 115 && bot.ground && bot.jumps < 2 && Math.random() < settings.jumpChance) botBrain.jump = .07;
-        const mayAttack = !fleeing || distance < 100;
+        const mayAttack = !fleeing || distance <= Math.max(settings.punchRange, settings.kickRange);
         if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.kickRange && bot.kickCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.kick = .07; botBrain.attackWait = 3 * settings.attackWaitMultiplier; }
         else if (mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0 && distance <= settings.punchRange && bot.punchCooldown <= 0 && Math.random() < settings.attackChance) { botBrain.punch = .07; botBrain.attackWait = 1 * settings.attackWaitMultiplier; }
       }
@@ -739,7 +753,7 @@ function App() {
   const selfIndex = onlineMode === "host" ? 0 : 1;
 
   return <main className="app">
-    <header className="topline"><div className={screen === "menu" ? "brand brand-hidden" : "brand"}>STICK<span>MAN</span> FIGHTER</div><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
+    <header className="topline"><div className={screen === "menu" ? "brand brand-hidden" : "brand"}>STICK<span>MAN</span> FIGHTER</div><div className="header-actions"><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><button className="fullscreen-toggle" onClick={toggleFullscreen} aria-label={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"} title={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"}>{isFullscreen ? "VOLLBILD AUS" : "VOLLBILD ⛶"}</button></div><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
     <section className="cabinet">
       {screen === "game" ? <div className="hud">
         <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[0]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[0].punch)}</kbd>{hud.attackCooldowns?.[0]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].punch)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[0].kick)}</kbd>{hud.attackCooldowns?.[0]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kick)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
