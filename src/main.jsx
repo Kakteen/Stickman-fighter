@@ -16,12 +16,12 @@ const platforms = [
   { x: 1460, y: 360, w: 240, h: 20 }, { x: 2140, y: 360, w: 240, h: 20 },
 ];
 const DEFAULT_CONTROLS = [
-  { left: "a", right: "d", jump: "w", punch: "8", kick: "9", crouch: "s" },
-  { left: "a", right: "d", jump: "w", punch: "8", kick: "9", crouch: "s" },
+  { left: "a", right: "d", jump: "w", punch: "8", kick: "9", kamehameha: "0", crouch: "s" },
+  { left: "a", right: "d", jump: "w", punch: "8", kick: "9", kamehameha: "0", crouch: "s" },
 ];
 const DEFAULT_LOCAL_CONTROLS = [
-  { left: "a", right: "d", jump: "w", punch: "1", kick: "2", crouch: "s" },
-  { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "8", kick: "9", crouch: "arrowdown" },
+  { left: "a", right: "d", jump: "w", punch: "1", kick: "2", kamehameha: "3", crouch: "s" },
+  { left: "arrowleft", right: "arrowright", jump: "arrowup", punch: "8", kick: "9", kamehameha: "0", crouch: "arrowdown" },
 ];
 function loadLocalControlBindings() {
   try {
@@ -37,10 +37,10 @@ function loadLocalControlBindings() {
 const controlActions = [
   { key: "left", label: "Links bewegen" }, { key: "right", label: "Rechts bewegen" },
   { key: "jump", label: "Springen" }, { key: "punch", label: "Schlagen" },
-  { key: "kick", label: "Treten" }, { key: "crouch", label: "Ducken" },
+  { key: "kick", label: "Treten" }, { key: "kamehameha", label: "Energie-ball" }, { key: "crouch", label: "Ducken" },
 ];
 const movementActions = controlActions.filter(action => ["left", "right", "jump", "crouch"].includes(action.key));
-const attackActions = controlActions.filter(action => ["punch", "kick"].includes(action.key));
+const attackActions = controlActions.filter(action => ["punch", "kick", "kamehameha"].includes(action.key));
 const formatCooldown = value => Math.max(0.1, Math.ceil(value * 10) / 10).toFixed(1);
 const formatBinding = key => ({ arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓", " ": "LEERTASTE" }[key] ?? key.toUpperCase());
 const cloneDefaultControls = () => DEFAULT_CONTROLS.map(player => ({ ...player }));
@@ -71,22 +71,46 @@ const defaultPlayerNames = ["NEON", "RIOT"];
 const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
 const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i], headbandColorIndex = defaultHeadbandColorIndices[i]) => ({ i, colorIndex, headbandColorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, damageFreeTime: 0, ropeLaunchDirection: 0, ropeLaunchDistance: 0, hit: false, walk: 0, flash: 0 });
+const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i], headbandColorIndex = defaultHeadbandColorIndices[i]) => ({ i, colorIndex, headbandColorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, kamehamehaCooldown: 0, damageFreeTime: 0, ropeLaunchDirection: 0, ropeLaunchDistance: 0, hit: false, walk: 0, walkBlend: 0, flash: 0 });
 const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames, headbandColorIndices = defaultHeadbandColorIndices) => ({
-  fighters: [createFighter(0, 320, colorIndices[0], names[0], headbandColorIndices[0]), createFighter(1, 2240, colorIndices[1], names[1], headbandColorIndices[1])], scores: [...scores], round, elapsed: 0,
-  playing: true, result: null, matchOver: false, prev: [{}, {}],
+  fighters: [createFighter(0, 320, colorIndices[0], names[0], headbandColorIndices[0]), createFighter(1, 2240, colorIndices[1], names[1], headbandColorIndices[1])], projectiles: [], scores: [...scores], round, elapsed: 0,
+  playing: true, result: null, matchOver: false, pausedBy: null, prev: [{}, {}],
 });
 const inputFor = (keys, i, bindings, spaceJump = true) => {
   const c = bindings[i];
-  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump) || (spaceJump && keys.has(" ")), punch: keys.has(c.punch), kick: keys.has(c.kick), crouch: keys.has(c.crouch) };
+  return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump) || (spaceJump && keys.has(" ")), punch: keys.has(c.punch), kick: keys.has(c.kick), kamehameha: keys.has(c.kamehameha), crouch: keys.has(c.crouch) };
+};
+const EMPTY_INPUT = { left: false, right: false, jump: false, punch: false, kick: false, kamehameha: false, crouch: false };
+const mergeInput = (k, t) => ({
+  left: k.left || t.left,
+  right: k.right || t.right,
+  jump: k.jump || t.jump,
+  punch: k.punch || t.punch,
+  kick: k.kick || t.kick,
+  kamehameha: k.kamehameha || t.kamehameha,
+  crouch: k.crouch || t.crouch,
+});
+const hasNoPhysicalKeyboard = () => {
+  if (typeof window === "undefined") return false;
+  const coarse = window.matchMedia?.("(pointer: coarse)").matches;
+  const noHover = window.matchMedia?.("(hover: none)").matches;
+  const anyFine = window.matchMedia?.("(any-pointer: fine)").matches;
+  const hasTouch = (navigator.maxTouchPoints ?? 0) > 0 || "ontouchstart" in window;
+  return Boolean(hasTouch && ((coarse && noHover) || (coarse && !anyFine)));
 };
 
 function App() {
   const canvasRef = useRef(null), world = useRef(freshWorld()), keys = useRef(new Set());
+  const touchInputs = useRef([{ ...EMPTY_INPUT }, { ...EMPTY_INPUT }]);
+  const activeTouchPointers = useRef(new Map());
   const mode = useRef("local"), remoteInput = useRef({}), connection = useRef(null), peer = useRef(null), directoryPeer = useRef(null);
-  const advanceRef = useRef(() => {});
+  const advanceRef = useRef(() => {}), disconnectRef = useRef(() => {}), pauseToggleRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
+  const screenRef = useRef("menu");
+  screenRef.current = screen;
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [touchControls, setTouchControls] = useState(hasNoPhysicalKeyboard);
+  const [pressedButtons, setPressedButtons] = useState({});
   const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [selectedHeadbandColors, setSelectedHeadbandColors] = useState(defaultHeadbandColorIndices), [colorPlayer, setColorPlayer] = useState(0), [colorTarget, setColorTarget] = useState("character");
   const [controlBindings, setControlBindings] = useState(loadControlBindings);
   const controlBindingsRef = useRef(controlBindings);
@@ -103,7 +127,7 @@ function App() {
   const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
   const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
-  const [hud, setHud] = useState({ hp: [200, 200], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, names: defaultPlayerNames, attackCooldowns: [{ punch: 0, kick: 0 }, { punch: 0, kick: 0 }] });
+  const [hud, setHud] = useState({ hp: [200, 200], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, pausedBy: null, names: defaultPlayerNames, attackCooldowns: [{ punch: 0, kick: 0, kamehameha: 0 }, { punch: 0, kick: 0, kamehameha: 0 }] });
 
   const saveControls = next => {
     controlBindingsRef.current = next;
@@ -131,7 +155,12 @@ function App() {
   };
   const publishHud = () => {
     const w = world.current;
-    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]), attackCooldowns: w.fighters.map(f => ({ punch: f.punchCooldown ?? 0, kick: f.kickCooldown ?? 0 })) });
+    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, pausedBy: w.pausedBy ?? null, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]), attackCooldowns: w.fighters.map(f => ({ punch: f.punchCooldown ?? 0, kick: f.kickCooldown ?? 0, kamehameha: f.kamehamehaCooldown ?? 0 })) });
+  };
+  const sendHostState = () => {
+    if (mode.current !== "host" || !connection.current?.open) return;
+    const w = world.current;
+    connection.current.send({ type: "state", state: { fighters: w.fighters, projectiles: w.projectiles, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, pausedBy: w.pausedBy ?? null, hitEffect: w.hitEffect ?? null } });
   };
   const createArenaWorld = (scores = [0, 0], round = 1, colors = defaultColorIndices, names = defaultPlayerNames, headbands = defaultHeadbandColorIndices) => {
     const next = freshWorld(scores, round, colors, names, headbands);
@@ -139,13 +168,14 @@ function App() {
     return next;
   };
   const advance = () => {
-    if (mode.current === "guest") { connection.current?.send({ type: "next" }); return; }
+    if (mode.current === "guest") { if (connection.current?.open) connection.current.send({ type: "next" }); return; }
     const w = world.current, scores = [...w.scores], round = w.matchOver ? 1 : w.round + 1;
     const colorIndices = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
     const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
     const headbands = w.fighters.map((f, i) => f.headbandColorIndex ?? defaultHeadbandColorIndices[i]);
     world.current = createArenaWorld(w.matchOver ? [0, 0] : scores, round, colorIndices, names, headbands);
     publishHud();
+    sendHostState();
   };
   advanceRef.current = advance;
 
@@ -177,21 +207,22 @@ function App() {
     readyRef.current = [false, false]; setReadyFlags([false, false]);
     rematchRef.current = [false, false]; setRematchVotes([false, false]);
     setScreen("game"); publishHud();
-    connection.current?.send({ type: "start-match", state: world.current });
+    if (connection.current?.open) connection.current.send({ type: "start-match", state: world.current });
   }
   function setReady(player, ready) {
     const next = [...readyRef.current]; next[player] = ready; readyRef.current = next; setReadyFlags(next);
-    connection.current?.send({ type: "ready-state", player, ready });
+    if (connection.current?.open) connection.current.send({ type: "ready-state", player, ready });
     if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
   }
   function voteForRematch(player) {
-    if (mode.current === "local") { const w = world.current; const colors = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]); const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]); const headbands = w.fighters.map((f, i) => f.headbandColorIndex ?? defaultHeadbandColorIndices[i]); world.current = createArenaWorld([0, 0], 1, colors, names, headbands); publishHud(); return; }
+    if (mode.current === "local" || mode.current === "bot") { const w = world.current; const colors = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]); const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]); const headbands = w.fighters.map((f, i) => f.headbandColorIndex ?? defaultHeadbandColorIndices[i]); world.current = createArenaWorld([0, 0], 1, colors, names, headbands); publishHud(); return; }
     const next = [...rematchRef.current]; next[player] = true; rematchRef.current = next; setRematchVotes(next);
-    connection.current?.send({ type: "rematch-vote", player });
+    if (connection.current?.open) connection.current.send({ type: "rematch-vote", player });
     if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
   }
   function hostGame() {
-    directoryPeer.current?.destroy(); directoryPeer.current = null;
+    connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy();
+    connection.current = null; peer.current = null; directoryPeer.current = null;
     setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …"); setRoom("");
     const hostName = normalizePlayerName(playerName, "Spieler 1");
     let remoteName = "Spieler 2", remoteColorIndex = defaultColorIndices[1], remoteHeadbandColorIndex = defaultHeadbandColorIndices[1], attempts = 0;
@@ -201,7 +232,7 @@ function App() {
         const p = new Peer(createRoomCode()); peer.current = p; let opened = false;
         p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner · teile den Raumcode."); });
         p.on("connection", conn => {
-          if (connection.current?.open) { conn.send({ type: "join-rejected", reason: "full" }); setTimeout(() => conn.close(), 100); return; }
+          if (connection.current?.open) { const reject = () => { if (conn.open) conn.send({ type: "join-rejected", reason: "full" }); setTimeout(() => conn.close(), 100); }; if (conn.open) reject(); else conn.on("open", reject); return; }
           connection.current = conn;
           conn.on("data", data => {
             if (data?.type === "join-request") {
@@ -223,8 +254,25 @@ function App() {
             }
             if (data?.type === "input") remoteInput.current = data.input;
             if (data?.type === "next") advanceRef.current();
+            if (data?.type === "pause" && world.current.playing && world.current.pausedBy === null) {
+              keys.current.clear();
+              clearTouchInputs();
+              world.current.pausedBy = 1;
+              publishHud();
+              sendHostState();
+            }
+            if (data?.type === "resume" && world.current.pausedBy === 1) {
+              world.current.pausedBy = null;
+              publishHud();
+              sendHostState();
+            }
+            if (data?.type === "leave-to-menu") disconnectRef.current(false);
           });
-          conn.on("close", () => { if (connection.current === conn) connection.current = null; setStatus("Verbindung getrennt"); });
+          conn.on("close", () => {
+            if (connection.current === conn) connection.current = null;
+            if (screenRef.current === "game" || screenRef.current === "ready") disconnectRef.current(false);
+            else setStatus("Verbindung getrennt");
+          });
         });
         p.on("error", err => { if (peer.current !== p) return; if (!opened && err.type === "unavailable-id" && attempts < 10) { peer.current = null; p.destroy(); startHost(); } else setStatus("Verbindung fehlgeschlagen: " + err.type); });
       } catch { if (attempts < 10) startHost(); else setStatus("PeerJS konnte nicht gestartet werden."); }
@@ -232,7 +280,9 @@ function App() {
   }
   function joinGame(code = joinCode.trim()) {
     code = code.trim(); if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
-    directoryPeer.current?.destroy(); directoryPeer.current = null; setRoom(code); setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
+    connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy();
+    connection.current = null; peer.current = null; directoryPeer.current = null;
+    setRoom(code); setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
@@ -248,20 +298,76 @@ function App() {
           }
           if (data?.type === "ready-state") { const next = [...readyRef.current]; next[data.player === 0 ? 0 : 1] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next); }
           if (data?.type === "rematch-vote") { const next = [...rematchRef.current]; next[data.player === 0 ? 0 : 1] = true; rematchRef.current = next; setRematchVotes(next); }
-          if (data?.type === "start-match") { world.current = { ...data.state, prev: [{}, {}] }; readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]); setStatus("Kampf läuft"); setScreen("game"); publishHud(); }
-          if (data?.type === "state") { world.current = { ...data.state, prev: world.current.prev || [{}, {}] }; publishHud(); }
+          if (data?.type === "start-match") { world.current = { ...data.state, projectiles: data.state.projectiles || [], pausedBy: data.state.pausedBy ?? null, prev: [{}, {}] }; readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]); setStatus("Kampf läuft"); setScreen("game"); publishHud(); }
+          if (data?.type === "state") { world.current = { ...data.state, projectiles: data.state.projectiles || [], pausedBy: data.state.pausedBy ?? null, prev: world.current.prev || [{}, {}] }; publishHud(); }
+          if (data?.type === "leave-to-menu") disconnectRef.current(false);
         });
-        conn.on("error", () => setStatus("Verbindung fehlgeschlagen")); conn.on("close", () => setStatus("Verbindung getrennt"));
+        conn.on("error", () => setStatus("Verbindung fehlgeschlagen"));
+        conn.on("close", () => {
+          if (connection.current === conn) connection.current = null;
+          if (screenRef.current === "game" || screenRef.current === "ready") disconnectRef.current(false);
+          else setStatus("Verbindung getrennt");
+        });
       });
       p.on("error", err => setStatus("Verbindung fehlgeschlagen: " + err.type));
     } catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
   function localGame() { mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler"); world.current = createArenaWorld([0, 0], 1, selectedColors, ["Spieler 1", "Spieler 2"], selectedHeadbandColors); publishHud(); setScreen("game"); }
   function startBotGame() { mode.current = "bot"; setOnlineMode("local"); setStatus("Lokal · Bot · " + botDifficulty); const labels = { leicht: "LEICHT", mittel: "MITTEL", schwer: "SCHWER" }; world.current = createArenaWorld([0, 0], 1, selectedColors, [normalizePlayerName(playerName, "Spieler 1"), "BOT · " + labels[botDifficulty]], selectedHeadbandColors); publishHud(); setScreen("game"); }
-  function disconnect() {
-    connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy(); connection.current = null; peer.current = null; directoryPeer.current = null;
+  function pauseGame() {
+    if (screenRef.current !== "game" || !world.current.playing || world.current.pausedBy !== null) return;
+    keys.current.clear();
+    clearTouchInputs();
+    if (mode.current === "guest") {
+      world.current.pausedBy = 1;
+      publishHud();
+      if (connection.current?.open) connection.current.send({ type: "pause", by: 1 });
+      return;
+    }
+    world.current.pausedBy = 0;
+    publishHud();
+    sendHostState();
+  }
+  function resumeGame() {
+    if (world.current.pausedBy === null) return;
+    keys.current.clear();
+    clearTouchInputs();
+    if (mode.current === "guest") {
+      if (world.current.pausedBy !== 1) return;
+      world.current.pausedBy = null;
+      publishHud();
+      if (connection.current?.open) connection.current.send({ type: "resume" });
+      return;
+    }
+    if (mode.current === "host" && world.current.pausedBy !== 0) return;
+    world.current.pausedBy = null;
+    publishHud();
+    sendHostState();
+  }
+  pauseToggleRef.current = () => {
+    if (screenRef.current !== "game" || !world.current.playing) return;
+    if (world.current.pausedBy === null) pauseGame();
+    else resumeGame();
+  };
+  function disconnect(notifyPeer = true) {
+    const oldConn = connection.current, oldPeer = peer.current, oldDir = directoryPeer.current;
+    connection.current = null; peer.current = null; directoryPeer.current = null;
+    let sentLeave = false;
+    if (notifyPeer && oldConn?.open) {
+      try { oldConn.send({ type: "leave-to-menu" }); sentLeave = true; } catch {}
+    }
+    if (sentLeave) {
+      setTimeout(() => { try { oldConn?.close(); } catch {} try { oldPeer?.destroy(); } catch {} try { oldDir?.destroy(); } catch {} }, 80);
+    } else {
+      try { oldConn?.close(); } catch {}
+      try { oldPeer?.destroy(); } catch {}
+      try { oldDir?.destroy(); } catch {}
+    }
+    keys.current.clear();
+    clearTouchInputs();
     mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = createArenaWorld(); publishHud();
   }
+  disconnectRef.current = disconnect;
   async function toggleFullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -272,11 +378,81 @@ function App() {
     try { await navigator.clipboard.writeText(room); setStatus("Raumcode kopiert"); } catch { setStatus("Raumcode markieren und kopieren"); }
   }
 
+  const syncTouchInputsFromPointers = () => {
+    const next = [{ ...EMPTY_INPUT }, { ...EMPTY_INPUT }];
+    const pressed = {};
+    for (const { player, action } of activeTouchPointers.current.values()) {
+      next[player][action] = true;
+      pressed[`${player}-${action}`] = true;
+    }
+    touchInputs.current = next;
+    setPressedButtons(pressed);
+  };
+  const clearTouchInputs = () => {
+    if (activeTouchPointers.current.size === 0) return;
+    activeTouchPointers.current.clear();
+    touchInputs.current = [{ ...EMPTY_INPUT }, { ...EMPTY_INPUT }];
+    setPressedButtons({});
+  };
+  const touchButtonProps = (player, action) => ({
+    onPointerDown: e => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+      activeTouchPointers.current.set(e.pointerId, { player, action });
+      syncTouchInputsFromPointers();
+    },
+    onPointerUp: e => {
+      if (!activeTouchPointers.current.has(e.pointerId)) return;
+      activeTouchPointers.current.delete(e.pointerId);
+      syncTouchInputsFromPointers();
+    },
+    onPointerCancel: e => {
+      if (!activeTouchPointers.current.has(e.pointerId)) return;
+      activeTouchPointers.current.delete(e.pointerId);
+      syncTouchInputsFromPointers();
+    },
+    onLostPointerCapture: e => {
+      if (!activeTouchPointers.current.has(e.pointerId)) return;
+      activeTouchPointers.current.delete(e.pointerId);
+      syncTouchInputsFromPointers();
+    },
+    onContextMenu: e => e.preventDefault(),
+  });
+
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", syncFullscreen);
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
+
+  useEffect(() => {
+    const coarseMq = window.matchMedia?.("(pointer: coarse)");
+    const fineMq = window.matchMedia?.("(any-pointer: fine)");
+    const syncPointerMode = () => setTouchControls(hasNoPhysicalKeyboard());
+    const onPhysicalKey = e => {
+      if (!e.isTrusted || e.isComposing || e.key === "Unidentified" || e.key === "Process") return;
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      setTouchControls(false);
+    };
+    const onTouchPointer = e => {
+      if (e.pointerType === "touch" && hasNoPhysicalKeyboard()) setTouchControls(true);
+    };
+    coarseMq?.addEventListener?.("change", syncPointerMode);
+    fineMq?.addEventListener?.("change", syncPointerMode);
+    window.addEventListener("keydown", onPhysicalKey, true);
+    window.addEventListener("pointerdown", onTouchPointer, true);
+    return () => {
+      coarseMq?.removeEventListener?.("change", syncPointerMode);
+      fineMq?.removeEventListener?.("change", syncPointerMode);
+      window.removeEventListener("keydown", onPhysicalKey, true);
+      window.removeEventListener("pointerdown", onTouchPointer, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen !== "game" || !hud.playing || !touchControls) clearTouchInputs();
+  }, [screen, hud.playing, touchControls]);
 
   useEffect(() => {
     const down = e => {
@@ -303,41 +479,60 @@ function App() {
         bindingCaptureRef.current = null; setBindingCapture(null);
         return;
       }
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      if (k === "escape" && screenRef.current === "game" && world.current.playing) {
+        e.preventDefault();
+        pauseToggleRef.current();
+        return;
+      }
       if (["arrowleft", "arrowright", "arrowup", "arrowdown", " "].includes(k)) e.preventDefault();
       keys.current.add(k);
     };
     const up = e => keys.current.delete(e.key.toLowerCase());
-    const blur = () => keys.current.clear();
+    const blur = () => { keys.current.clear(); clearTouchInputs(); };
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
     const canvas = canvasRef.current, ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
     const backgroundCanvas = document.createElement("canvas"), backgroundCtx = backgroundCanvas.getContext("2d", { alpha: false });
     const activePlatforms = arenaChoice === 1 ? [] : platforms;
     let renderScaleX = 1, renderScaleY = 1, resizeObserver = null;
     let raf, last = performance.now(), lastNet = 0, lastHud = 0;
-    function attack(f, type) { const cooldownKey = type === "punch" ? "punchCooldown" : "kickCooldown"; if (f.attackTime > 0 || f[cooldownKey] > 0) return; f[cooldownKey] = type === "punch" ? 1 : 3; f.attack = type; f.attackTime = type === "punch" ? 320 : 460; f.attackDuration = f.attackTime; f.hit = false; }
+    function attack(f, type) {
+      const cooldownKey = type === "punch" ? "punchCooldown" : type === "kick" ? "kickCooldown" : "kamehamehaCooldown";
+      if (f.attackTime > 0 || (f[cooldownKey] ?? 0) > 0) return;
+      f[cooldownKey] = type === "punch" ? 1 : type === "kick" ? 2.5 : 10;
+      f.attack = type;
+      f.attackTime = type === "punch" ? 320 : type === "kick" ? 460 : 520;
+      f.attackDuration = f.attackTime;
+      f.hit = false;
+    }
     function finish(winner) {
       const w = world.current; if (!w.playing) return;
       w.playing = false; w.result = winner; w.scores[winner]++; w.matchOver = w.scores[winner] >= 2;
+    }
+    function applyHit(attackerIndex, dir, d, damage, kbX, kbY, hitY, hitColor) {
+      const hitCooldown = (damage * 1.2) / 10;
+      d.hp = Math.max(0, d.hp - damage);
+      d.damageFreeTime = 0;
+      d.punchCooldown = Math.max(d.punchCooldown ?? 0, hitCooldown);
+      d.kickCooldown = Math.max(d.kickCooldown ?? 0, hitCooldown);
+      d.kamehamehaCooldown = Math.max(d.kamehamehaCooldown ?? 0, hitCooldown);
+      d.vx = dir * kbX; d.vy = kbY;
+      d.ground = false; d.flash = damage >= 100 ? 0.24 : 0.18;
+      starBurst(d.x, hitY, hitColor);
+      world.current.hitEffect = { id: ++hitEffectId, x: d.x, y: hitY, color: hitColor };
+      if (d.hp <= 0) finish(attackerIndex);
     }
     function strike(a, d, type) {
       const dx = d.x - a.x, reach = type === "kick" ? 168 : 140;
       const crouched = d.crouchAmount > .65;
       const targetTop = d.y - (crouched ? 100 : 200);
       const hitCenter = a.y - (type === "kick" ? 58 : 140);
-      const hitHalfHeight = type === "kick" ? 24 : 24;
+      const hitHalfHeight = 24;
       const hitsVertically = hitCenter + hitHalfHeight >= targetTop && hitCenter - hitHalfHeight <= d.y;
       if (type === "punch" && crouched) return;
       if (Math.abs(dx) > reach || !hitsVertically || dx * a.face < 0) return;
-      const damage = type === "kick" ? (crouched ? 28 : 14) : 9;
-      d.hp = Math.max(0, d.hp - damage);
-      d.damageFreeTime = 0;
-      d.punchCooldown = Math.max(d.punchCooldown, 1.2); d.kickCooldown = Math.max(d.kickCooldown, 1.2);
-      d.vx = a.face * (type === "kick" ? 390 : 290); d.vy = type === "kick" ? -150 : -70;
-      d.ground = false; d.flash = 0.18;
-      const hitX = d.x, hitY = d.y - (crouched ? 55 : 105), hitColor = fighterColor(a);
-      starBurst(hitX, hitY, hitColor);
-      world.current.hitEffect = { id: ++hitEffectId, x: hitX, y: hitY, color: hitColor };
-      if (d.hp <= 0) finish(a.i);
+      const damage = type === "kick" ? (crouched ? 40 : 20) : 10;
+      applyHit(a.i, a.face, d, damage, type === "kick" ? 390 : 290, type === "kick" ? -150 : -70, d.y - (crouched ? 55 : 105), fighterColor(a));
     }
     function burst(x, y, color) {
       for (let i = 0; i < 10; i++) {
@@ -346,7 +541,7 @@ function App() {
       }
     }
     let particles = [], hitEffectId = 0, lastHitEffectId = 0;
-    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, jump: 0, crouch: 0, duckPulse: 0, duckRoll: 1, duckCycle: 4, playerPunches: 0, lastPlayerAttack: null };
+    const botBrain = { think: 0, attackWait: 0, move: 0, punch: 0, kick: 0, kamehameha: 0, jump: 0, crouch: 0, duckPulse: 0, duckRoll: 1, duckCycle: 4, playerPunches: 0, lastPlayerAttack: null, kameDodgeActive: false, kameCastPending: false, seenProjectileId: 0 };
     function starBurst(x, y, color) {
       for (let i = 0; i < 7; i++) {
         const angle = Math.random() * Math.PI * 2, speed = 75 + Math.random() * 170;
@@ -428,7 +623,10 @@ function App() {
         const canAct = mayAttack && botBrain.attackWait <= 0 && bot.attackTime <= 0;
         const canPunch = canAct && distance <= settings.punchRange && bot.punchCooldown <= 0;
         const canKick = canAct && distance <= settings.kickRange && bot.kickCooldown <= 0;
-        if (botDifficulty === "schwer" && canPunch && Math.random() < settings.attackChance) {
+        const canKame = canAct && botDifficulty !== "leicht" && distance > 210 && Math.abs(player.y - bot.y) < 120 && (bot.kamehamehaCooldown ?? 0) <= 0;
+        if (canKame && Math.random() < (botDifficulty === "schwer" ? .45 : .25)) {
+          botBrain.kamehameha = .07; botBrain.attackWait = 1.2;
+        } else if (botDifficulty === "schwer" && canPunch && Math.random() < settings.attackChance) {
           botBrain.punch = .07; botBrain.attackWait = .2;
         } else if (canKick && Math.random() < settings.attackChance) {
           botBrain.kick = .07; botBrain.attackWait = botDifficulty === "schwer" ? .3 : 3 * settings.attackWaitMultiplier;
@@ -443,7 +641,40 @@ function App() {
           botBrain.playerPunches += 1;
           if (botDifficulty === "schwer" && botBrain.playerPunches % 2 === 0) botBrain.duckPulse = Math.max(botBrain.duckPulse, .55);
         }
+        if (playerAttack === "kamehameha") {
+          botBrain.kameDodgeActive = botDifficulty === "schwer" ? true : botDifficulty === "mittel" ? Math.random() < .75 : false;
+          botBrain.kameCastPending = true;
+        }
         botBrain.lastPlayerAttack = playerAttack;
+      }
+      const incomingBalls = (world.current.projectiles || []).filter(p => p.owner === 0 && (bot.x - p.x) * p.dir > -45);
+      for (const ball of incomingBalls) {
+        if (ball.id !== botBrain.seenProjectileId) {
+          botBrain.seenProjectileId = ball.id;
+          if (botBrain.kameCastPending) botBrain.kameCastPending = false;
+          else botBrain.kameDodgeActive = botDifficulty === "schwer" ? true : botDifficulty === "mittel" ? Math.random() < .75 : false;
+        }
+      }
+      const activeBall = incomingBalls.find(ball => ball.y + ball.radius >= bot.y - 205 && ball.y - ball.radius <= bot.y + 15);
+      const chargingKame = player.attack === "kamehameha" && player.attackTime > 0 && !player.hit && (bot.x - player.x) * player.face > -20;
+      const chargeY = player.y - 115;
+      const activeCharge = chargingKame && chargeY + 34 >= bot.y - 205 && chargeY - 34 <= bot.y + 15;
+      if (!activeBall && !chargingKame) {
+        botBrain.kameDodgeActive = false;
+        botBrain.kameCastPending = false;
+      }
+      let dodgeJumpNeeded = false;
+      if (botBrain.kameDodgeActive) {
+        if (activeBall) {
+          const eta = Math.max(0, (Math.abs(bot.x - activeBall.x) - 55) / (activeBall.speed || 1500));
+          const needsAirClearance = bot.ground || (!bot.ground && bot.jumps < 2 && bot.y > activeBall.y - activeBall.radius - 22);
+          if (eta <= .72 && needsAirClearance) dodgeJumpNeeded = true;
+        } else if (activeCharge) {
+          const chargeLeft = Math.max(0, (player.attackTime - 185) / 1000);
+          const eta = chargeLeft + Math.max(0, Math.abs(bot.x - player.x) - 72) / 1500;
+          const needsAirClearance = bot.ground || (!bot.ground && bot.jumps < 2 && bot.y > chargeY - 56);
+          if (eta <= .72 && needsAirClearance) dodgeJumpNeeded = true;
+        }
       }
       botBrain.duckPulse = Math.max(0, botBrain.duckPulse - dt);
       let crouch = false;
@@ -464,9 +695,10 @@ function App() {
       } else {
         crouch = bot.punchCooldown <= 0 && (bot.kickCooldown > 0 || botBrain.duckPulse > 0);
       }
-      if (fleeing) crouch = false;
-      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: botBrain.jump > 0, punch: botBrain.punch > 0, kick: botBrain.kick > 0, crouch };
-      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt);
+      if (fleeing || dodgeJumpNeeded) crouch = false;
+      const jumpInput = dodgeJumpNeeded ? !world.current.prev?.[1]?.jump : botBrain.jump > 0;
+      const input = { left: botBrain.move < 0, right: botBrain.move > 0, jump: jumpInput, punch: botBrain.punch > 0, kick: botBrain.kick > 0, kamehameha: botBrain.kamehameha > 0, crouch };
+      botBrain.jump = Math.max(0, botBrain.jump - dt); botBrain.punch = Math.max(0, botBrain.punch - dt); botBrain.kick = Math.max(0, botBrain.kick - dt); botBrain.kamehameha = Math.max(0, botBrain.kamehameha - dt);
       return input;
     }
     function drawBoxRingBackground(ctx) {
@@ -499,31 +731,34 @@ function App() {
       ctx.fillStyle = "#bf5b29"; ctx.globalAlpha = .45; ctx.fillRect(0, FLOOR + 18, W, 3); ctx.globalAlpha = 1;
     }
     function step(dt, inputs) {
-      const w = world.current; if (!w.playing) return;
+      const w = world.current; if (!w.playing || w.pausedBy !== null) return;
       w.elapsed += dt;
       for (let i = 0; i < 2; i++) {
         const f = w.fighters[i], o = w.fighters[1 - i], cur = inputs[i] || {}, prev = w.prev[i] || {};
-        f.face = o.x >= f.x ? 1 : -1;
+        if (f.attackTime <= 0) f.face = o.x >= f.x ? 1 : -1;
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
         f.crouch = cur.crouch && f.attackTime <= 0;
         f.crouchAmount += ((f.crouch ? 1 : 0) - f.crouchAmount) * Math.min(1, dt * 16);
-        f.vx = move * (f.crouch ? 90 : 330);
-        if (move) f.walk += dt * 10;
+        f.vx = move * (f.crouch ? 90 : 330) * (f.attack === "kamehameha" && f.attackTime > 0 ? .25 : 1);
+        if (move && f.attack !== "kamehameha") f.walk += dt * 11;
+        f.walkBlend = (f.walkBlend ?? 0) + (((move !== 0 && f.ground && f.attack !== "kamehameha") ? 1 : 0) - (f.walkBlend ?? 0)) * Math.min(1, dt * 14);
         f.landTime = Math.max(0, f.landTime - dt);
         f.punchCooldown = Math.max(0, f.punchCooldown - dt);
         f.kickCooldown = Math.max(0, f.kickCooldown - dt);
+        f.kamehamehaCooldown = Math.max(0, (f.kamehamehaCooldown ?? 0) - dt);
         f.damageFreeTime = (f.damageFreeTime ?? 0) + dt;
         const regenDelay = arenaChoice === 0 ? 14 : 7;
         if (f.damageFreeTime >= regenDelay && f.hp < 200) f.hp = Math.min(200, f.hp + 10 * dt);
         f.doubleJumpTime = Math.max(0, f.doubleJumpTime - dt);
         f.takeoffTime = Math.max(0, f.takeoffTime - dt);
-        if (cur.jump && !prev.jump && !f.crouch && (f.ground || f.jumps < 2)) {
+        if (cur.jump && !prev.jump && !f.crouch && f.attack !== "kamehameha" && (f.ground || f.jumps < 2)) {
           const secondJump = f.jumps === 1;
           f.vy = secondJump ? -780 : -900; f.jumps += 1; f.ground = false; f.airTime = 0; f.landTime = 0; f.takeoffTime = .11;
           f.doubleJumpTime = secondJump ? .34 : 0; jumpBurst(f, secondJump);
         }
         if (cur.punch && !prev.punch) attack(f, "punch");
         if (cur.kick && !prev.kick) attack(f, "kick");
+        if (cur.kamehameha && !prev.kamehameha) attack(f, "kamehameha");
         const arenaMinX = arenaChoice === 1 ? 480 : 110, arenaMaxX = W - arenaMinX;
         const desiredX = f.x + f.vx * dt;
         if (arenaChoice === 1 && f.ropeLaunchDistance > 0) {
@@ -555,11 +790,43 @@ function App() {
         } else f.airTime += dt;
         if (f.attackTime > 0) {
           f.attackTime = Math.max(0, f.attackTime - dt * 1000);
-          const active = f.attack === "punch" ? f.attackTime < 205 && f.attackTime > 115 : f.attackTime < 310 && f.attackTime > 195;
-          if (active && !f.hit) { f.hit = true; strike(f, o, f.attack); }
+          if (f.attack === "kamehameha") {
+            if (f.attackTime <= 185 && !f.hit) {
+              f.hit = true;
+              const px = f.x + f.face * 72, py = f.y - 115;
+              w.projectiles = w.projectiles || [];
+              w.projectiles.push({ id: ++hitEffectId, owner: f.i, x: px, y: py, dir: f.face, speed: 1500, radius: 34, age: 0 });
+              burst(px, py, "#38b6ff");
+            }
+          } else {
+            const active = f.attack === "punch" ? f.attackTime < 205 && f.attackTime > 115 : f.attackTime < 310 && f.attackTime > 195;
+            if (active && !f.hit) { f.hit = true; strike(f, o, f.attack); }
+          }
           if (f.attackTime === 0) f.attack = null;
         }
         f.flash = Math.max(0, f.flash - dt); w.prev[i] = { ...cur };
+        if (!w.playing) break;
+      }
+      if (w.playing && Array.isArray(w.projectiles) && w.projectiles.length) {
+        const remaining = [];
+        for (const p of w.projectiles) {
+          p.x += p.dir * p.speed * dt;
+          p.age = (p.age || 0) + dt;
+          if (Math.random() < .85) {
+            particles.push({ x: p.x - p.dir * (10 + Math.random() * 24), y: p.y + (Math.random() - .5) * 32, vx: -p.dir * (80 + Math.random() * 140), vy: (Math.random() - .5) * 90, life: .26, color: Math.random() < .4 ? "#d9f4ff" : "#38b6ff", size: 3 + Math.random() * 3 });
+          }
+          const d = w.fighters[1 - p.owner];
+          const crouched = d.crouchAmount > .65;
+          const targetTop = d.y - (crouched ? 100 : 200);
+          const hits = Math.abs(d.x - p.x) <= p.radius + 26 && p.y + p.radius >= targetTop && p.y - p.radius <= d.y;
+          if (hits) {
+            applyHit(p.owner, p.dir, d, 100, 520, -210, p.y, "#38b6ff");
+            if (!w.playing) break;
+          } else if (p.x >= -120 && p.x <= W + 120) {
+            remaining.push(p);
+          }
+        }
+        w.projectiles = remaining;
       }
     }
     function line(x1, y1, x2, y2, width, color) {
@@ -574,64 +841,86 @@ function App() {
       };
       const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
       const ease = t => { t = clamp(t); return t * t * (3 - 2 * t); };
+      const easeOut = t => { t = clamp(t); return 1 - (1 - t) * (1 - t) * (1 - t); };
+      const now = performance.now();
       const moving = f.ground && Math.abs(f.vx) > 8;
-      const gait = moving ? Math.sin(f.walk) : 0;
-      const idle = Math.sin(performance.now() * .0032 + f.i * 2) * 1.5;
+      const wb = f.ground ? clamp(f.walkBlend ?? (moving ? 1 : 0)) : 0;
+      const gait = Math.sin(f.walk);
+      const idlePhase = now * .0042 + f.i * 2.1;
+      const idleBreath = Math.sin(idlePhase) * 1.8;
+      const idleSway = Math.cos(idlePhase * .5) * 1.1;
       const rising = !f.ground && f.vy < -80, falling = !f.ground && f.vy >= -80;
       const rise = rising ? clamp(-f.vy / 610) : 0;
       const fall = falling ? clamp(f.vy / 620) : 0;
       const landing = f.landTime > 0 ? Math.sin(Math.PI * (1 - f.landTime / .22)) : 0;
       const crouch = ease(f.crouchAmount || 0);
-      const takeoff = f.takeoffTime > 0 ? f.takeoffTime / .11 : 0;
+      const takeoff = f.takeoffTime > 0 ? ease(f.takeoffTime / .11) : 0;
       const attackProgress = f.attackDuration ? 1 - f.attackTime / f.attackDuration : 0;
       const punch = f.attack === "punch" && f.attackTime > 0;
       const kick = f.attack === "kick" && f.attackTime > 0;
-      const extension = punch ? Math.min(ease((attackProgress - .18) / .20), ease((.70 - attackProgress) / .16)) : 0;
-      const kickLift = kick ? Math.min(ease((attackProgress - .12) / .19), ease((.73 - attackProgress) / .18)) : 0;
-      const anticipation = punch && attackProgress < .18;
-      const stride = moving ? gait * 17 : 0;
-      const bob = moving ? Math.abs(Math.sin(f.walk * 2)) * 3.5 : idle;
+      const kame = f.attack === "kamehameha" && f.attackTime > 0;
+      const punchWind = punch ? ease(attackProgress / .17) * (1 - ease((attackProgress - .16) / .10)) : 0;
+      const extension = punch ? Math.min(easeOut((attackProgress - .16) / .16), ease((.78 - attackProgress) / .22)) : 0;
+      const kickChamber = kick ? Math.min(ease(attackProgress / .16), ease((.86 - attackProgress) / .22)) : 0;
+      const kickLift = kick ? Math.min(easeOut((attackProgress - .15) / .17), ease((.75 - attackProgress) / .20)) : 0;
+      const kameCharge = kame ? Math.min(ease(attackProgress / .26), 1 - ease((attackProgress - .58) / .10)) : 0;
+      const kameFire = kame ? Math.min(easeOut((attackProgress - .60) / .14), ease((1 - attackProgress) / .18)) : 0;
+      const recoil = f.flash > 0 ? Math.sin((f.flash / .18) * Math.PI * .5) : 0;
+      const stride = wb * gait * 18;
+      const backLift = wb * Math.max(0, -gait);
+      const frontLift = wb * Math.max(0, gait);
+      const bob = wb * Math.abs(Math.sin(f.walk * 2)) * 3.5;
       const squashX = 1 + landing * .17 + takeoff * .08 + crouch * .08;
       const squashY = (rising ? 1 + .08 * rise : falling ? 1 - .055 * fall : 1) * (1 - .5 * crouch) - landing * .14 - takeoff * .10;
-      const lean = moving ? .065 : takeoff ? -.07 * takeoff : anticipation ? -.09 : extension > .2 ? .11 * extension : kickLift > .2 ? .08 * kickLift : 0;
+      const lean = (wb * .075) + (1 - wb) * idleSway * .012 - takeoff * .07 - punchWind * .11 + extension * .13 - kickLift * .11 - kameCharge * .13 + kameFire * .15 - recoil * .18;
+      const flipAngle = f.doubleJumpTime > 0 && !punch && !kick && !kame ? ease(1 - f.doubleJumpTime / .34) * Math.PI * 2 : 0;
 
-      ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX * 1.5, squashY * 1.5); ctx.rotate(lean);
-
-
-      if (!f.ground && Math.abs(f.vy) > 190) {
-        const trail = clamp(Math.abs(f.vy) / 650) * .22;
-        ctx.globalAlpha = trail; figureLine(-17, -83, -35, -68, 2, color); figureLine(17, -96, 35, -80, 2, color); ctx.globalAlpha = 1;
-      }
+      ctx.save(); ctx.translate(f.x, f.y + bob); ctx.scale(f.face * squashX * 1.5, squashY * 1.5);
       if (f.doubleJumpTime > 0) {
         const t = 1 - f.doubleJumpTime / .34;
         ctx.globalAlpha = Math.max(0, f.doubleJumpTime / .34) * .65; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(0, -68, 24 + t * 31, 12 + t * 15, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
+      if (flipAngle) { ctx.translate(0, -65); ctx.rotate(flipAngle); ctx.translate(0, 65); }
+      ctx.rotate(lean);
 
-      const sy = -89, hy = -49 + landing * 5;
+      if (!f.ground && Math.abs(f.vy) > 190) {
+        const trail = clamp(Math.abs(f.vy) / 650) * .22;
+        ctx.globalAlpha = trail; figureLine(-17, -83, -35, -68, 2, color); figureLine(17, -96, 35, -80, 2, color); ctx.globalAlpha = 1;
+      }
+
+      const breathOffset = (1 - wb) * (1 - crouch) * idleBreath;
+      const sy = -89 + breathOffset + landing * 3;
+      const hy = -49 + breathOffset * .55 + landing * 5;
       let backKnee, backFoot, frontKnee, frontFoot;
       if (takeoff) {
-        backKnee = [-14, -18]; backFoot = [-23, -5]; frontKnee = [15, -20]; frontFoot = [25, -5];
+        backKnee = [-14, -22]; backFoot = [-23, -5]; frontKnee = [15, -24]; frontFoot = [25, -5];
       } else if (rising) {
-        backKnee = [-14 - rise * 3, -27 - rise * 5]; backFoot = [-24, -18 - rise * 8];
-        frontKnee = [14 + rise * 2, -32 - rise * 4]; frontFoot = [25, -22 - rise * 9];
+        backKnee = [-14 - rise * 3, -29 - rise * 5]; backFoot = [-24, -18 - rise * 8];
+        frontKnee = [14 + rise * 2, -34 - rise * 4]; frontFoot = [25, -22 - rise * 9];
       } else if (falling) {
-        backKnee = [-20 - fall * 4, -20 + fall * 7]; backFoot = [-33 - fall * 4, -5];
-        frontKnee = [15 + fall * 5, -12 - fall * 5]; frontFoot = [31 + fall * 3, -27 - fall * 3];
+        backKnee = [-20 - fall * 4, -22 + fall * 5]; backFoot = [-33 - fall * 4, -5];
+        frontKnee = [15 + fall * 5, -20 - fall * 5]; frontFoot = [31 + fall * 3, -25 - fall * 3];
       } else {
-        backKnee = [-9 + stride, -5 - Math.max(0, -gait) * 7 - landing * 15];
-        backFoot = [-15 + stride * 1.25, -2 - landing * 2];
-        frontKnee = [12 - stride, -5 - Math.max(0, gait) * 7 - landing * 15];
-        frontFoot = [19 - stride * 1.25, -2 - landing * 2];
+        backKnee = [-10 + stride * .85, -24 + (1 - wb) * idleBreath * .45 - backLift * 10 - landing * 11];
+        backFoot = [-16 + stride * 1.25, -2 - backLift * 9 - landing * 1];
+        frontKnee = [12 - stride * .85, -24 + (1 - wb) * idleBreath * .45 - frontLift * 10 - landing * 11];
+        frontFoot = [19 - stride * 1.25, -2 - frontLift * 9 - landing * 1];
       }
       if (f.ground && crouch > .02) {
         const bend = crouch * 17;
         backKnee = [-14, -12 - bend]; backFoot = [-25, -2];
         frontKnee = [14, -12 - bend]; frontFoot = [25, -2];
       }
-      if (kickLift > .06) {
-        frontKnee = [12 + kickLift * 14, -34 - kickLift * 10];
-        frontFoot = [23 + kickLift * 54, -39 - kickLift * 22];
+      if (kickChamber > .04) {
+        backKnee = [-13, -23]; backFoot = [-20, -2];
+        frontKnee = [13 + kickChamber * 17 - kickLift * 2, -26 - kickChamber * 19 - kickLift * 4];
+        frontFoot = [21 + kickChamber * 10 + kickLift * 50, -28 - kickChamber * 16 - kickLift * 26];
+      }
+      if (kickLift > .45) {
+        ctx.globalAlpha = (kickLift - .45) * .45;
+        figureLine(frontFoot[0] - 26, frontFoot[1] + 6, frontFoot[0], frontFoot[1], 3, color);
+        ctx.globalAlpha = 1;
       }
       figureLine(-4, hy, backKnee[0], backKnee[1], 7, color); figureLine(backKnee[0], backKnee[1], backFoot[0], backFoot[1], 5, color);
       figureLine(4, hy, frontKnee[0], frontKnee[1], 7, color); figureLine(frontKnee[0], frontKnee[1], frontFoot[0], frontFoot[1], 5, color);
@@ -650,25 +939,65 @@ function App() {
         leftElbow = [-12, -73 + crouch * 3]; leftHand = [-7, -91 + crouch * 4];
         rightElbow = [14, -73 + crouch * 3]; rightHand = [8, -91 + crouch * 4];
       } else {
-        leftElbow = [-14 - gait * 8, -76 + gait * 7]; leftHand = [-22 - gait * 12, -62 + gait * 10];
-        rightElbow = [13 + gait * 8, -75 - gait * 7]; rightHand = [21 + gait * 12, -61 - gait * 10];
+        const guardBob = (1 - wb) * idleBreath * .9;
+        leftElbow = [-14 - wb * gait * 9, -76 + wb * gait * 7 + guardBob]; leftHand = [-20 - wb * gait * 13 + (1 - wb) * 6, -62 + wb * gait * 10 - (1 - wb) * 14 + guardBob];
+        rightElbow = [13 + wb * gait * 9, -75 - wb * gait * 7 + guardBob]; rightHand = [20 + wb * gait * 13 + (1 - wb) * 4, -61 - wb * gait * 10 - (1 - wb) * 17 + guardBob];
       }
-      if (anticipation) { rightElbow = [18, -70]; rightHand = [30, -82]; leftHand = [-24, -62]; }
-      if (extension > 0) {
-        rightElbow = [14 + extension * 9, -82 - extension * 2];
-        rightHand = [22 + extension * 48, -82 - extension * 6];
-        leftElbow = [-16, -75]; leftHand = [-25, -62];
+      if (punchWind > .02) {
+        rightElbow = [13 - punchWind * 19, -76 - punchWind * 5];
+        rightHand = [18 - punchWind * 25, -83 - punchWind * 4];
+        leftElbow = [-12, -76]; leftHand = [-4, -90];
       }
-      if (kickLift > .06) { rightElbow = [18, -78]; rightHand = [30, -65]; leftElbow = [-15, -72]; leftHand = [-27, -60]; }
+      if (extension > .02) {
+        rightElbow = [14 + extension * 14, -84 - extension * 2];
+        rightHand = [22 + extension * 52, -85 - extension * 4];
+        leftElbow = [-14, -77]; leftHand = [-6, -92];
+        if (extension > .45) {
+          ctx.globalAlpha = (extension - .45) * .45;
+          figureLine(rightHand[0] - 26, rightHand[1], rightHand[0], rightHand[1], 3, color);
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (kickChamber > .04) {
+        rightElbow = [16 + kickLift * 4, -77]; rightHand = [26 + kickLift * 6, -92];
+        leftElbow = [-16, -73]; leftHand = [-26, -63];
+      }
+      if (kameCharge > .02) {
+        leftElbow = [-14, -69]; leftHand = [-18, -59];
+        rightElbow = [-7, -65]; rightHand = [-14, -56];
+      }
+      if (kameFire > .02) {
+        leftElbow = [14 + kameFire * 10, -84]; leftHand = [24 + kameFire * 24, -83];
+        rightElbow = [16 + kameFire * 11, -78]; rightHand = [26 + kameFire * 26, -77];
+      }
+      if (recoil > .05) {
+        leftElbow = [leftElbow[0] - recoil * 6, leftElbow[1] - recoil * 5];
+        leftHand = [leftHand[0] - recoil * 10, leftHand[1] - recoil * 8];
+        rightElbow = [rightElbow[0] + recoil * 5, rightElbow[1] - recoil * 4];
+        rightHand = [rightHand[0] + recoil * 8, rightHand[1] - recoil * 7];
+      }
       figureLine(0, sy, leftElbow[0], leftElbow[1], 6, color); figureLine(leftElbow[0], leftElbow[1], leftHand[0], leftHand[1], 5, color);
       figureLine(0, sy, rightElbow[0], rightElbow[1], 6, color); figureLine(rightElbow[0], rightElbow[1], rightHand[0], rightHand[1], 5, color);
+      if (kameCharge > .02) {
+        const orbR = 4 + kameCharge * 11 + Math.sin(now * .045) * 1.5;
+        ctx.save(); ctx.translate(-16, -58);
+        ctx.shadowColor = "#38b6ff"; ctx.shadowBlur = 18;
+        ctx.globalAlpha = .75 * kameCharge; ctx.fillStyle = "#38b6ff";
+        ctx.beginPath(); ctx.arc(0, 0, orbR * 1.45, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = .95 * kameCharge; ctx.fillStyle = "#e6f9ff";
+        ctx.beginPath(); ctx.arc(0, 0, orbR * .72, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
 
-      const headY = -117 - rise * 2 + fall * 2;
+      const headY = -117 + breathOffset * 1.1 - rise * 2 + fall * 2 + landing * 3;
       const headband = minecraftColors[f.headbandColorIndex ?? defaultHeadbandColorIndices[f.i]].hex;
+      const tailWave = Math.sin(now * .009 + f.i * 1.7 + f.walk * .6) * (2.5 + wb * 3.5 + Math.min(5, Math.abs(f.vy) / 140));
+      const tailTrailX = clamp((f.vx * f.face) / 330, -1, 1) * -10 - extension * 5 - kickLift * 3;
+      const tailTrailY = clamp(f.vy / 700, -1, 1) * -8;
       ctx.beginPath(); ctx.moveTo(-14, headY - 12);
-      ctx.quadraticCurveTo(-20, headY - 4, -18, headY + 9);
-      ctx.quadraticCurveTo(-16, headY + 19, -22, headY + 30);
-      ctx.quadraticCurveTo(-10, headY + 21, -12, headY + 8);
+      ctx.quadraticCurveTo(-20 + tailTrailX * .4 + tailWave * .35, headY - 4 + tailTrailY * .4, -18 + tailTrailX * .75 + tailWave * .7, headY + 9 + tailTrailY * .75);
+      ctx.quadraticCurveTo(-16 + tailTrailX + tailWave, headY + 19 + tailTrailY, -22 + tailTrailX * 1.15 + tailWave * 1.2, headY + 30 + tailTrailY);
+      ctx.quadraticCurveTo(-10 + tailTrailX * .6 + tailWave * .6, headY + 21 + tailTrailY * .6, -12 + tailTrailX * .2 + tailWave * .2, headY + 8 + tailTrailY * .2);
       ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.strokeStyle = headband; ctx.stroke();
       ctx.beginPath(); ctx.arc(0, headY, 19, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
       ctx.save();
@@ -686,7 +1015,7 @@ function App() {
       const label = normalizePlayerName(f.name, defaultPlayerNames[f.i]);
       ctx.save(); ctx.font = "22px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const labelWidth = Math.min(360, ctx.measureText(label).width + 20);
-      const labelY = f.y + bob + (headY - 19) * squashY * 1.5 - 16;
+      const labelY = f.y + bob + ((flipAngle ? -136 : headY - 19) * squashY * 1.5) - 16;
       ctx.globalAlpha = .9; ctx.fillStyle = "#10121b"; ctx.fillRect(f.x - labelWidth / 2, labelY - 14, labelWidth, 28);
       ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.strokeRect(f.x - labelWidth / 2, labelY - 14, labelWidth, 28);
       ctx.globalAlpha = 1; ctx.fillStyle = "#f3f1e9"; ctx.shadowColor = "#000"; ctx.shadowBlur = 5;
@@ -718,6 +1047,31 @@ function App() {
     function draw() {
       ctx.drawImage(backgroundCanvas, 0, 0, W, H);
       world.current.fighters.forEach(drawFighter);
+      for (const p of world.current.projectiles || []) {
+        const pulse = 1 + Math.sin(performance.now() * .035 + p.id) * .08;
+        const r = (p.radius || 34) * pulse;
+        ctx.save();
+        const tailGrad = ctx.createLinearGradient(p.x - p.dir * 120, p.y, p.x + p.dir * r, p.y);
+        tailGrad.addColorStop(0, "rgba(56, 182, 255, 0)");
+        tailGrad.addColorStop(.65, "rgba(56, 182, 255, .42)");
+        tailGrad.addColorStop(1, "rgba(214, 245, 255, .85)");
+        ctx.fillStyle = tailGrad;
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.dir * 120, p.y);
+        ctx.lineTo(p.x, p.y - r * .72);
+        ctx.lineTo(p.x, p.y + r * .72);
+        ctx.closePath();
+        ctx.fill();
+        ctx.shadowColor = "#38b6ff"; ctx.shadowBlur = 28;
+        const orbGrad = ctx.createRadialGradient(p.x, p.y, r * .15, p.x, p.y, r * 1.35);
+        orbGrad.addColorStop(0, "#ffffff");
+        orbGrad.addColorStop(.38, "#9ce6ff");
+        orbGrad.addColorStop(.72, "rgba(33, 150, 243, .85)");
+        orbGrad.addColorStop(1, "rgba(33, 150, 243, 0)");
+        ctx.fillStyle = orbGrad;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.35, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
       for (const p of particles) {
         ctx.globalAlpha = Math.max(0, p.life / (p.star ? .58 : .45)); ctx.fillStyle = p.color;
         if (p.star) {
@@ -742,29 +1096,35 @@ function App() {
       ctx.setTransform(renderScaleX, 0, 0, renderScaleY, 0, 0);
       backgroundCtx.setTransform(renderScaleX, 0, 0, renderScaleY, 0, 0);
       drawStaticBackground(backgroundCtx);
+      draw();
     }
     function loop(now) {
       const realDt = Math.min(.033, (now - last) / 1000 || 0); last = now;
       if (screen !== "game") { draw(); return; }
       const dt = realDt;
       const currentMode = mode.current;
-      if (currentMode === "local" || currentMode === "host") {
-        const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
-        const local = inputFor(keys.current, 0, bindings, currentMode !== "local"), remote = currentMode === "local" ? inputFor(keys.current, 1, bindings, false) : remoteInput.current;
-        step(dt, [local, remote]);
-      } else if (currentMode === "bot") {
-        const human = inputFor(keys.current, 0, controlBindingsRef.current, true);
-        step(dt, [human, botInput(dt)]);
-      } else if (currentMode === "guest") {
-        const effect = world.current.hitEffect;
-        if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); }
-        connection.current?.send({ type: "input", input: inputFor(keys.current, 1, controlBindingsRef.current) });
+      const paused = world.current.pausedBy !== null;
+      if (!paused) {
+        if (currentMode === "local" || currentMode === "host") {
+          const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
+          const local = mergeInput(inputFor(keys.current, 0, bindings, currentMode !== "local"), touchInputs.current[0]);
+          const remote = currentMode === "local" ? mergeInput(inputFor(keys.current, 1, bindings, false), touchInputs.current[1]) : remoteInput.current;
+          step(dt, [local, remote]);
+        } else if (currentMode === "bot") {
+          const human = mergeInput(inputFor(keys.current, 0, controlBindingsRef.current, true), touchInputs.current[0]);
+          step(dt, [human, botInput(dt)]);
+        } else if (currentMode === "guest") {
+          const effect = world.current.hitEffect;
+          if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); }
+          if (connection.current?.open) connection.current.send({ type: "input", input: mergeInput(inputFor(keys.current, 0, controlBindingsRef.current), touchInputs.current[0]) });
+        }
+        for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 450 * dt; if (p.spin) p.rotation = (p.rotation || 0) + p.spin * dt; }
+        particles = particles.filter(p => p.life > 0);
       }
       if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
-        const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, hitEffect: w.hitEffect } }); lastNet = now;
+        const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, projectiles: w.projectiles, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, pausedBy: w.pausedBy ?? null, hitEffect: w.hitEffect } }); lastNet = now;
       }
-      for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 450 * dt; }
-      particles = particles.filter(p => p.life > 0); draw();
+      draw();
       if (now - lastHud > 120) { publishHud(); lastHud = now; }
       raf = requestAnimationFrame(loop);
     }
@@ -778,7 +1138,9 @@ function App() {
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
   const winner = hud.result === null ? "" : hud.names?.[hud.result] || (hud.result === 0 ? "NEON" : "RIOT");
-  const hudBindings = mode.current === "bot" ? [controlBindings[0], { punch: "BOT", kick: "BOT" }] : onlineMode === "local" ? localControlBindings : controlBindings;
+  const hudBindings = mode.current === "bot" ? [controlBindings[0], { punch: "BOT", kick: "BOT", kamehameha: "BOT" }] : onlineMode === "local" ? localControlBindings : [controlBindings[0], controlBindings[0]];
+  const bottomLeft = mode.current === "bot" || onlineMode !== "local" ? controlBindings[0] : localControlBindings[0];
+  const bottomRight = mode.current === "bot" ? null : onlineMode === "local" ? localControlBindings[1] : controlBindings[0];
   const continueRound = () => voteForRematch(onlineMode === "host" ? 0 : 1);
   const selfIndex = onlineMode === "host" ? 0 : 1;
 
@@ -786,11 +1148,63 @@ function App() {
     <header className="topline"><div className={screen === "menu" ? "brand brand-hidden" : "brand"}>STICK<span>MAN</span> FIGHTER</div><div className="header-actions"><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><button className="fullscreen-toggle" onClick={toggleFullscreen} aria-label={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"} title={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"}>{isFullscreen ? "VOLLBILD AUS" : "VOLLBILD ⛶"}</button></div><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
     <section className="cabinet">
       {screen === "game" ? <div className="hud">
-        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[0]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[0].punch)}</kbd>{hud.attackCooldowns?.[0]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].punch)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[0].kick)}</kbd>{hud.attackCooldowns?.[0]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kick)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
-        <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div></div>
-        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: Math.min(100, hud.hp[1] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[1]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[1].punch)}</kbd>{hud.attackCooldowns?.[1]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].punch)}s</span>}</div><div className={hud.attackCooldowns?.[1]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[1].kick)}</kbd>{hud.attackCooldowns?.[1]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].kick)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
+        <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[0]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[0].punch)}</kbd>{hud.attackCooldowns?.[0]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].punch)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[0].kick)}</kbd>{hud.attackCooldowns?.[0]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kick)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kamehameha > 0 ? "attack-hint cooling" : "attack-hint"} title="Energie-ball"><span className="attack-icon kame-icon" aria-hidden="true" /><kbd>{formatBinding(hudBindings[0].kamehameha)}</kbd>{hud.attackCooldowns?.[0]?.kamehameha > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kamehameha)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
+        <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div>{hud.playing && hud.pausedBy === null && <button type="button" className="pause-button" onClick={pauseGame} aria-label="Spiel pausieren">⏸ PAUSE</button>}</div>
+        <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: Math.min(100, hud.hp[1] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[1]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[1].punch)}</kbd>{hud.attackCooldowns?.[1]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].punch)}s</span>}</div><div className={hud.attackCooldowns?.[1]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[1].kick)}</kbd>{hud.attackCooldowns?.[1]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].kick)}s</span>}</div><div className={hud.attackCooldowns?.[1]?.kamehameha > 0 ? "attack-hint cooling" : "attack-hint"} title="Energie-ball"><span className="attack-icon kame-icon" aria-hidden="true" /><kbd>{formatBinding(hudBindings[1].kamehameha)}</kbd>{hud.attackCooldowns?.[1]?.kamehameha > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].kamehameha)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
       </div> : screen === "menu" ? <div className="menu-title"><span>STICKMAN</span> FIGHTER</div> : null}
       <div className="stage"><canvas ref={canvasRef} width={W} height={H} />
+        {screen === "game" && hud.playing && hud.pausedBy === null && touchControls && (
+          mode.current === "local" ? (
+            <div className="touch-controls dual" aria-label="Touch-Steuerung für zwei Spieler">
+              <div className="touch-player-pad">
+                <div className="touch-player-label" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>SPIELER 01</div>
+                <div className="touch-dual-row">
+                  <div className="touch-dpad compact">
+                    <button type="button" className={pressedButtons["0-jump"] ? "touch-btn dir up active" : "touch-btn dir up"} aria-label="Spieler 1 Springen" {...touchButtonProps(0, "jump")}>▲</button>
+                    <button type="button" className={pressedButtons["0-left"] ? "touch-btn dir left active" : "touch-btn dir left"} aria-label="Spieler 1 Links" {...touchButtonProps(0, "left")}>◀</button>
+                    <button type="button" className={pressedButtons["0-crouch"] ? "touch-btn dir down active" : "touch-btn dir down"} aria-label="Spieler 1 Ducken" {...touchButtonProps(0, "crouch")}>▼</button>
+                    <button type="button" className={pressedButtons["0-right"] ? "touch-btn dir right active" : "touch-btn dir right"} aria-label="Spieler 1 Rechts" {...touchButtonProps(0, "right")}>▶</button>
+                  </div>
+                  <div className="touch-actions compact">
+                    <button type="button" className={pressedButtons["0-punch"] ? "touch-btn action active" : hud.attackCooldowns?.[0]?.punch > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Spieler 1 Schlagen" {...touchButtonProps(0, "punch")}><span>✊</span>{hud.attackCooldowns?.[0]?.punch > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[0].punch)}s</em>}</button>
+                    <button type="button" className={pressedButtons["0-kick"] ? "touch-btn action active" : hud.attackCooldowns?.[0]?.kick > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Spieler 1 Treten" {...touchButtonProps(0, "kick")}><span>🦶</span>{hud.attackCooldowns?.[0]?.kick > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[0].kick)}s</em>}</button>
+                    <button type="button" className={pressedButtons["0-kamehameha"] ? "touch-btn action kame active" : hud.attackCooldowns?.[0]?.kamehameha > 0 ? "touch-btn action kame cooling" : "touch-btn action kame"} aria-label="Spieler 1 Energie-ball" {...touchButtonProps(0, "kamehameha")}><span className="kame-icon" aria-hidden="true" />{hud.attackCooldowns?.[0]?.kamehameha > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[0].kamehameha)}s</em>}</button>
+                  </div>
+                </div>
+              </div>
+              <div className="touch-player-pad right">
+                <div className="touch-player-label" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>SPIELER 02</div>
+                <div className="touch-dual-row">
+                  <div className="touch-actions compact">
+                    <button type="button" className={pressedButtons["1-punch"] ? "touch-btn action active" : hud.attackCooldowns?.[1]?.punch > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Spieler 2 Schlagen" {...touchButtonProps(1, "punch")}><span>✊</span>{hud.attackCooldowns?.[1]?.punch > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[1].punch)}s</em>}</button>
+                    <button type="button" className={pressedButtons["1-kick"] ? "touch-btn action active" : hud.attackCooldowns?.[1]?.kick > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Spieler 2 Treten" {...touchButtonProps(1, "kick")}><span>🦶</span>{hud.attackCooldowns?.[1]?.kick > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[1].kick)}s</em>}</button>
+                    <button type="button" className={pressedButtons["1-kamehameha"] ? "touch-btn action kame active" : hud.attackCooldowns?.[1]?.kamehameha > 0 ? "touch-btn action kame cooling" : "touch-btn action kame"} aria-label="Spieler 2 Energie-ball" {...touchButtonProps(1, "kamehameha")}><span className="kame-icon" aria-hidden="true" />{hud.attackCooldowns?.[1]?.kamehameha > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[1].kamehameha)}s</em>}</button>
+                  </div>
+                  <div className="touch-dpad compact">
+                    <button type="button" className={pressedButtons["1-jump"] ? "touch-btn dir up active" : "touch-btn dir up"} aria-label="Spieler 2 Springen" {...touchButtonProps(1, "jump")}>▲</button>
+                    <button type="button" className={pressedButtons["1-left"] ? "touch-btn dir left active" : "touch-btn dir left"} aria-label="Spieler 2 Links" {...touchButtonProps(1, "left")}>◀</button>
+                    <button type="button" className={pressedButtons["1-crouch"] ? "touch-btn dir down active" : "touch-btn dir down"} aria-label="Spieler 2 Ducken" {...touchButtonProps(1, "crouch")}>▼</button>
+                    <button type="button" className={pressedButtons["1-right"] ? "touch-btn dir right active" : "touch-btn dir right"} aria-label="Spieler 2 Rechts" {...touchButtonProps(1, "right")}>▶</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="touch-controls single" aria-label="Touch-Steuerung">
+              <div className="touch-dpad">
+                <button type="button" className={pressedButtons["0-jump"] ? "touch-btn dir up active" : "touch-btn dir up"} aria-label="Springen" {...touchButtonProps(0, "jump")}>▲</button>
+                <button type="button" className={pressedButtons["0-left"] ? "touch-btn dir left active" : "touch-btn dir left"} aria-label="Links bewegen" {...touchButtonProps(0, "left")}>◀</button>
+                <button type="button" className={pressedButtons["0-crouch"] ? "touch-btn dir down active" : "touch-btn dir down"} aria-label="Ducken" {...touchButtonProps(0, "crouch")}>▼</button>
+                <button type="button" className={pressedButtons["0-right"] ? "touch-btn dir right active" : "touch-btn dir right"} aria-label="Rechts bewegen" {...touchButtonProps(0, "right")}>▶</button>
+              </div>
+              <div className="touch-actions">
+                <button type="button" className={pressedButtons["0-punch"] ? "touch-btn action active" : hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.punch > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Schlagen" {...touchButtonProps(0, "punch")}><span>✊</span><small>SCHLAG</small>{hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.punch > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[mode.current === "guest" ? 1 : 0].punch)}s</em>}</button>
+                <button type="button" className={pressedButtons["0-kick"] ? "touch-btn action active" : hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kick > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Treten" {...touchButtonProps(0, "kick")}><span>🦶</span><small>TRITT</small>{hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kick > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[mode.current === "guest" ? 1 : 0].kick)}s</em>}</button>
+                <button type="button" className={pressedButtons["0-kamehameha"] ? "touch-btn action kame active" : hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kamehameha > 0 ? "touch-btn action kame cooling" : "touch-btn action kame"} aria-label="Energie-ball" {...touchButtonProps(0, "kamehameha")}><span className="kame-icon" aria-hidden="true" /><small>E-BALL</small>{hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kamehameha > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[mode.current === "guest" ? 1 : 0].kamehameha)}s</em>}</button>
+              </div>
+            </div>
+          )
+        )}
         {screen !== "game" && <div className="overlay"><div className={"modal menu-modal " + (screen === "menu" ? "main-menu-modal" : screen === "localMenu" ? "local-menu-modal" : "")}>
           {screen === "menu" && <><div className="main-menu-actions"><button className="primary big-menu-button" onClick={() => setScreen("localMode")}>LOKAL</button><button className="secondary big-menu-button" onClick={openOnlineMenu}>ONLINE</button></div></>}
           {screen === "localMode" && <><div className="eyebrow">LOKAL · SPIELMODUS</div><h2 className="settings-title">LOKAL SPIELEN</h2>
@@ -811,7 +1225,7 @@ function App() {
           {screen === "localMenu" && <><div className="eyebrow">LOKAL · 2 SPIELER</div><h2 className="settings-title">LOKALES SPIEL</h2><p>Spielt zu zweit an einer Tastatur. Jeder Spieler kann Steuerung und Farbe einzeln anpassen.</p>
             <div className="local-menu-actions"><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setSettingsPlayer(0); setScreen("localSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => { setLocalReturnScreen("localMenu"); setColorPlayer(0); setScreen("localColors"); }}>FARBEN</button><button className="secondary" onClick={() => { setArenaReturnScreen("localMenu"); setScreen("arena"); }}>ARENA</button></div>
             <button className="primary local-start-button" onClick={localGame}>SPIEL STARTEN</button>
-            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
+            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("localMode")}>ZURÜCK</button></div>
           </>}
           {screen === "localSettings" && <><div className="eyebrow">LOKALES SPIEL · STEUERUNG</div><h2 className="settings-title">SPIELER {settingsPlayer + 1}</h2>
             <div className="settings-player-tabs">{[0, 1].map(player => <button key={player} className={settingsPlayer === player ? "settings-player-tab active" : "settings-player-tab"} onClick={() => { bindingCaptureRef.current = null; setBindingCapture(null); setSettingsPlayer(player); setSettingsMessage(""); }}>SPIELER {player + 1}</button>)}</div>
@@ -821,7 +1235,7 @@ function App() {
               <div className="keybind-section-title">ANGRIFFE</div>
               {attackActions.map(action => { const waiting = bindingCapture?.scope === "local" && bindingCapture?.player === settingsPlayer && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(settingsPlayer, action.key, "local")}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(localControlBindings[settingsPlayer][action.key])}</button></div>; })}
             </div>
-            <div className="settings-message">{settingsMessage || (settingsPlayer === 0 ? "Standard: W/A/D/S · 1 schlagen · 2 treten" : "Standard: Pfeiltasten · 8 schlagen · 9 treten")}</div>
+            <div className="settings-message">{settingsMessage || (settingsPlayer === 0 ? "Standard: W/A/D/S · 1 schlagen · 2 treten · 3 Energie-ball" : "Standard: Pfeiltasten · 8 schlagen · 9 treten · 0 Energie-ball")}</div>
             <div className="settings-actions"><button className="secondary" onClick={resetLocalControls}>ZURÜCKSETZEN</button><button className="primary" onClick={() => setScreen(localReturnScreen)}>ZURÜCK</button></div>
           </>}
           {screen === "localColors" && <><div className="eyebrow">LOKALES SPIEL · MINECRAFT-FARBEN</div><h2 className="color-title">SPIELER {colorPlayer + 1}</h2>
@@ -836,18 +1250,18 @@ function App() {
             <div className="room-browser"><div className="room-browser-heading"><strong>RÄUME</strong><button className="text-button" onClick={refreshRooms}>AKTUALISIEREN ↻</button></div>
               {rooms.length ? <div className="room-list">{rooms.map(item => <button className="room-card" key={item.id} onClick={() => joinGame(item.id)}><span>RAUM {item.id}</span><b>BEITRETEN →</b></button>)}</div> : <div className="room-empty">Keine Räume sichtbar. Alternativ einen Code eingeben.</div>}
               <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="6-stelliger Zahlencode" /><button className="secondary" onClick={() => joinGame()}>BEITRETEN</button></div>
-            </div><div className="status">{status}</div><div className="settings-actions"><button className="secondary" onClick={() => setScreen("menu")}>ZURÜCK</button></div>
+            </div><div className="status">{status}</div><div className="settings-actions"><button className="secondary" onClick={() => { directoryPeer.current?.destroy(); directoryPeer.current = null; setScreen("menu"); }}>ZURÜCK</button></div>
           </>}
           {screen === "create" && <><div className="eyebrow">ONLINE · NEUER RAUM</div><h2 className="settings-title">RAUM ERSTELLEN</h2><p>Erstelle einen Raum und teile den sechsstelligen Raumcode mit deinem Gegner.</p>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
-            <div className="settings-actions"><button className="secondary" onClick={() => setScreen("online")}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM ERSTELLEN</button></div><div className="status">{status}</div>
+            <div className="settings-actions"><button className="secondary" onClick={() => { connection.current?.close(); peer.current?.destroy(); connection.current = null; peer.current = null; mode.current = "local"; setOnlineMode("local"); setRoom(""); openOnlineMenu(); }}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM ERSTELLEN</button></div><div className="status">{status}</div>
           </>}
           {screen === "ready" && <><div className="eyebrow">ONLINE · RAUM {room || joinCode}</div><h2 className="settings-title">BEREIT?</h2><p>Der Kampf startet, sobald beide Spieler bereit sind.</p>
             <div className="ready-count">{readyFlags.filter(Boolean).length}/2 BEREIT</div>
-            <button className="primary ready-button" disabled={readyFlags[selfIndex]} onClick={() => setReady(selfIndex, true)}>{readyFlags[selfIndex] ? "BEREIT ✓" : "BEREIT"}</button>
+            <div className="settings-actions"><button className="secondary" onClick={disconnect}>ABBRECHEN</button><button className="primary ready-button" disabled={readyFlags[selfIndex]} onClick={() => setReady(selfIndex, true)}>{readyFlags[selfIndex] ? "BEREIT ✓" : "BEREIT"}</button></div>
             <div className="status">{status}</div>
           </>}
-          {screen === "onlineSettings" && <><div className="eyebrow">ONLINE · SEKTOR 1</div><h2 className="settings-title">STEUERUNG</h2><p>A/D bewegen · W oder Leertaste springen · S ducken · 8 schlagen · 9 treten.</p>
+          {screen === "onlineSettings" && <><div className="eyebrow">ONLINE · SEKTOR 1</div><h2 className="settings-title">STEUERUNG</h2><p>A/D bewegen · W oder Leertaste springen · S ducken · 8 schlagen · 9 treten · 0 Energie-ball.</p>
             <div className="keybind-grid">
               <div className="keybind-section-title">BEWEGUNG</div>
               {movementActions.map(action => { const waiting = bindingCapture?.scope !== "local" && bindingCapture?.player === 0 && bindingCapture?.action === action.key; return <div className="keybind-row" key={action.key}><span>{action.label}</span><button className={waiting ? "keybind-button waiting" : "keybind-button"} onClick={() => beginBindingCapture(0, action.key)}>{waiting ? "TASTE DRÜCKEN…" : formatBinding(controlBindings[0][action.key])}</button></div>; })}
@@ -867,9 +1281,14 @@ function App() {
             <button className={arenaChoice === 1 ? "arena-preview-card selected" : "arena-preview-card"} onClick={() => setArenaChoice(1)}><div className="arena-preview-image boxring-preview"><span className="boxring-ring"></span><i className="boxring-post left"></i><i className="boxring-post right"></i></div><strong>BOXRING</strong><small>{arenaChoice === 1 ? "AUSGEWÄHLT" : "AUSWÄHLEN"}</small></button><div className="settings-actions"><button className="primary" onClick={() => setScreen(arenaReturnScreen)}>ZURÜCK</button></div>
           </>}
         </div></div>}
-        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{onlineMode === "local" ? "Der Kampf ist vorbei." : "Beide Spieler müssen Rematch wählen, um ein neues Match zu starten."}</p><div className="round-actions">{onlineMode !== "local" && <div className="rematch-vote"><div className="vote-count">{rematchVotes.filter(Boolean).length}/2</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div>}<button className="secondary" onClick={disconnect}>HAUPTMENÜ</button></div></div></div>}
+        {screen === "game" && hud.playing && hud.pausedBy !== null && <div className="overlay"><div className="modal pause-modal">{onlineMode !== "local" && hud.pausedBy !== selfIndex ? <><div className="eyebrow">ONLINE · PAUSE</div><h2 className="settings-title">PAUSIERT</h2><p className="pause-notice">Ein Spieler hat das Spiel pausiert.</p></> : <><div className="eyebrow">SPIEL PAUSIERT</div><h2 className="settings-title">PAUSE</h2><div className="pause-actions"><button type="button" className="primary" onClick={resumeGame}>WEITER</button><button type="button" className="secondary" onClick={() => disconnect(true)}>ZURÜCK INS MENÜ</button></div></>}</div></div>}
+        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{!hud.matchOver ? "Best of 3 — bereit für die nächste Runde?" : onlineMode === "local" ? "Der Kampf ist vorbei. Zeit für eine Revanche?" : "Beide Spieler müssen Rematch wählen, um ein neues Match zu starten."}</p><div className="round-actions">{!hud.matchOver ? <button className="primary" onClick={advance}>WEITERKÄMPFEN</button> : onlineMode === "local" ? <button className="primary" onClick={advance}>REVANCHE</button> : <div className="rematch-vote"><div className="vote-count">{rematchVotes.filter(Boolean).length}/2</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div>}<button className="secondary" onClick={() => disconnect(true)}>HAUPTMENÜ</button></div></div></div>}
       </div>
-      <div className="bottom"><div className="controls"><b>A</b><b>D</b> BEWEGEN · <b>W / SPACE</b> SPRINGEN<br/><b>8</b> SCHLAG · <b>9</b> TRITT · <b>S</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right"><b>A</b><b>D</b> BEWEGEN · <b>W / SPACE</b> SPRINGEN<br/><b>8</b> SCHLAG · <b>9</b> TRITT · <b>S</b> DUCKEN</div><button className="reset" onClick={disconnect}>↻ ZUM MENÜ</button></div>
+      {touchControls && screen === "game" ? (
+        <div className="bottom touch-bottom"><div className="hint">TOUCH-STEUERUNG AKTIV · BEST OF 3</div><button className="reset" onClick={() => disconnect(true)}>↻ ZUM MENÜ</button></div>
+      ) : (
+        <div className="bottom"><div className="controls"><b>{formatBinding(bottomLeft.left)}</b><b>{formatBinding(bottomLeft.right)}</b> BEWEGEN · <b>{formatBinding(bottomLeft.jump)}{mode.current === "bot" || onlineMode !== "local" ? " / SPACE" : ""}</b> SPRINGEN<br/><b>{formatBinding(bottomLeft.punch)}</b> SCHLAG · <b>{formatBinding(bottomLeft.kick)}</b> TRITT · <b>{formatBinding(bottomLeft.kamehameha)}</b> ENERGIE-BALL · <b>{formatBinding(bottomLeft.crouch)}</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right">{bottomRight ? <><b>{formatBinding(bottomRight.left)}</b><b>{formatBinding(bottomRight.right)}</b> BEWEGEN · <b>{formatBinding(bottomRight.jump)}{onlineMode !== "local" ? " / SPACE" : ""}</b> SPRINGEN<br/><b>{formatBinding(bottomRight.punch)}</b> SCHLAG · <b>{formatBinding(bottomRight.kick)}</b> TRITT · <b>{formatBinding(bottomRight.kamehameha)}</b> ENERGIE-BALL · <b>{formatBinding(bottomRight.crouch)}</b> DUCKEN</> : <><b>BOT</b> STEUERT SICH SELBST<br/>SCHWIERIGKEIT: <b>{botDifficulty.toUpperCase()}</b></>}</div><button className="reset" onClick={() => disconnect(true)}>↻ ZUM MENÜ</button></div>
+      )}
     </section><footer className="footer"><span>STICKMAN FIGHTER — ARENA FIGHTER</span><span>NO DOWNLOAD · JUST FIGHT</span></footer>
   </main>;
 }
