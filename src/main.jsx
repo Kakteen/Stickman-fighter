@@ -65,17 +65,33 @@ const minecraftColors = [
   { name: "Braun", hex: "#835432" }, { name: "Grün", hex: "#5E7C16" },
   { name: "Rot", hex: "#B02E26" }, { name: "Schwarz", hex: "#1D1D21" },
 ];
-const defaultColorIndices = [5, 14];
-const defaultHeadbandColorIndices = [4, 4];
-const defaultPlayerNames = ["NEON", "RIOT"];
+const defaultColorIndices = [5, 14, 3, 4];
+const defaultHeadbandColorIndices = [4, 4, 4, 4];
+const defaultPlayerNames = ["NEON", "RIOT", "BLITZ", "NOVA"];
+const MAX_ONLINE_PLAYERS = 4;
+const spawnPositions = (count, arena = 0) => {
+  if (arena === 1) {
+    if (count === 4) return [660, 1070, 1490, 1900];
+    if (count === 3) return [700, W / 2, W - 700];
+    return [760, W - 760];
+  }
+  if (count === 4) return [240, 930, 1630, 2320];
+  if (count === 3) return [280, W / 2, 2280];
+  return [320, 2240];
+};
 const normalizePlayerName = (name, fallback) => String(name ?? "").replaceAll("\n", " ").replaceAll("\r", " ").trim().slice(0, 16) || fallback;
-const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i]].hex;
+const fighterColor = f => minecraftColors[f.colorIndex ?? defaultColorIndices[f.i % defaultColorIndices.length]].hex;
 const createRoomCode = () => String(Math.floor(100000 + Math.random() * 900000));
-const createFighter = (i, x, colorIndex = defaultColorIndices[i], name = defaultPlayerNames[i], headbandColorIndex = defaultHeadbandColorIndices[i]) => ({ i, colorIndex, headbandColorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: 200, face: i ? -1 : 1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, kamehamehaCooldown: 0, damageFreeTime: 0, ropeLaunchDirection: 0, ropeLaunchDistance: 0, hit: false, walk: 0, walkBlend: 0, flash: 0 });
-const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames, headbandColorIndices = defaultHeadbandColorIndices) => ({
-  fighters: [createFighter(0, 320, colorIndices[0], names[0], headbandColorIndices[0]), createFighter(1, 2240, colorIndices[1], names[1], headbandColorIndices[1])], projectiles: [], scores: [...scores], round, elapsed: 0,
-  playing: true, result: null, matchOver: false, pausedBy: null, prev: [{}, {}],
-});
+const createFighter = (i, x, colorIndex = defaultColorIndices[i % defaultColorIndices.length], name = defaultPlayerNames[i % defaultPlayerNames.length], headbandColorIndex = defaultHeadbandColorIndices[i % defaultHeadbandColorIndices.length], disconnected = false) => ({ i, colorIndex, headbandColorIndex, name, x, y: FLOOR, vx: 0, vy: 0, hp: disconnected ? 0 : 200, face: x < W / 2 ? 1 : -1, ground: true, jumps: 0, airTime: 0, landTime: 0, takeoffTime: 0, doubleJumpTime: 0, crouch: false, crouchAmount: 0, attack: null, attackTime: 0, attackDuration: 0, punchCooldown: 0, kickCooldown: 0, kamehamehaCooldown: 0, damageFreeTime: 0, ropeLaunchDirection: 0, ropeLaunchDistance: 0, hit: false, walk: 0, walkBlend: 0, flash: 0, disconnected });
+const freshWorld = (scores = [0, 0], round = 1, colorIndices = defaultColorIndices, names = defaultPlayerNames, headbandColorIndices = defaultHeadbandColorIndices, disconnectedFlags = [], arena = 0) => {
+  const count = Math.max(2, Math.min(MAX_ONLINE_PLAYERS, names.length || 2));
+  const xs = spawnPositions(count, arena);
+  return {
+    fighters: Array.from({ length: count }, (_, i) => createFighter(i, xs[i], colorIndices[i] ?? defaultColorIndices[i], names[i] ?? defaultPlayerNames[i], headbandColorIndices[i] ?? defaultHeadbandColorIndices[i], Boolean(disconnectedFlags[i]))),
+    projectiles: [], scores: Array.from({ length: count }, (_, i) => scores[i] ?? 0), round, elapsed: 0,
+    playing: true, result: null, matchOver: false, pausedBy: null, prev: Array.from({ length: count }, () => ({})),
+  };
+};
 const inputFor = (keys, i, bindings, spaceJump = true) => {
   const c = bindings[i];
   return { left: keys.has(c.left), right: keys.has(c.right), jump: keys.has(c.jump) || (spaceJump && keys.has(" ")), punch: keys.has(c.punch), kick: keys.has(c.kick), kamehameha: keys.has(c.kamehameha), crouch: keys.has(c.crouch) };
@@ -103,15 +119,20 @@ function App() {
   const canvasRef = useRef(null), world = useRef(freshWorld()), keys = useRef(new Set());
   const touchInputs = useRef([{ ...EMPTY_INPUT }, { ...EMPTY_INPUT }]);
   const activeTouchPointers = useRef(new Map());
-  const mode = useRef("local"), remoteInput = useRef({}), connection = useRef(null), peer = useRef(null), directoryPeer = useRef(null);
+  const mode = useRef("local"), remoteInputs = useRef([{}, {}, {}, {}]), connections = useRef([]), guestConnection = useRef(null), peer = useRef(null), directoryPeer = useRef(null);
+  const lobbyPlayersRef = useRef([]), matchSlotToIndexRef = useRef({ 0: 0 }), matchIndexToSlotRef = useRef([0]);
   const advanceRef = useRef(() => {}), disconnectRef = useRef(() => {}), pauseToggleRef = useRef(() => {});
   const [screen, setScreen] = useState("menu"), [onlineMode, setOnlineMode] = useState("local");
   const screenRef = useRef("menu");
   screenRef.current = screen;
+  const [selfIndex, setSelfIndex] = useState(0);
+  const selfIndexRef = useRef(0);
+  const updateSelfIndex = idx => { selfIndexRef.current = idx; setSelfIndex(idx); };
+  const [lobbyPlayers, setLobbyPlayers] = useState([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [touchControls, setTouchControls] = useState(hasNoPhysicalKeyboard);
   const [pressedButtons, setPressedButtons] = useState({});
-  const [selectedColors, setSelectedColors] = useState(defaultColorIndices), [selectedHeadbandColors, setSelectedHeadbandColors] = useState(defaultHeadbandColorIndices), [colorPlayer, setColorPlayer] = useState(0), [colorTarget, setColorTarget] = useState("character");
+  const [selectedColors, setSelectedColors] = useState([defaultColorIndices[0], defaultColorIndices[1]]), [selectedHeadbandColors, setSelectedHeadbandColors] = useState([defaultHeadbandColorIndices[0], defaultHeadbandColorIndices[1]]), [colorPlayer, setColorPlayer] = useState(0), [colorTarget, setColorTarget] = useState("character");
   const [controlBindings, setControlBindings] = useState(loadControlBindings);
   const controlBindingsRef = useRef(controlBindings);
   const [localControlBindings, setLocalControlBindings] = useState(loadLocalControlBindings);
@@ -124,10 +145,10 @@ function App() {
   const [arenaChoice, setArenaChoice] = useState(0);
   const [botDifficulty, setBotDifficulty] = useState("mittel");
   const [localReturnScreen, setLocalReturnScreen] = useState("localMenu"), [arenaReturnScreen, setArenaReturnScreen] = useState("online"), [settingsReturnScreen, setSettingsReturnScreen] = useState("online");
-  const [readyFlags, setReadyFlags] = useState([false, false]), readyRef = useRef([false, false]);
-  const [rematchVotes, setRematchVotes] = useState([false, false]), rematchRef = useRef([false, false]);
+  const [readyFlags, setReadyFlags] = useState([false, false, false, false]), readyRef = useRef([false, false, false, false]);
+  const [rematchVotes, setRematchVotes] = useState([false, false, false, false]), rematchRef = useRef([false, false, false, false]);
   const [status, setStatus] = useState("Bereit"), [room, setRoom] = useState(""), [joinCode, setJoinCode] = useState("");
-  const [hud, setHud] = useState({ hp: [200, 200], colorIndices: defaultColorIndices, scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, pausedBy: null, names: defaultPlayerNames, attackCooldowns: [{ punch: 0, kick: 0, kamehameha: 0 }, { punch: 0, kick: 0, kamehameha: 0 }] });
+  const [hud, setHud] = useState({ hp: [200, 200], disconnected: [false, false], colorIndices: [defaultColorIndices[0], defaultColorIndices[1]], scores: [0, 0], round: 1, elapsed: 0, result: null, matchOver: false, playing: true, pausedBy: null, names: [defaultPlayerNames[0], defaultPlayerNames[1]], attackCooldowns: [{ punch: 0, kick: 0, kamehameha: 0 }, { punch: 0, kick: 0, kamehameha: 0 }] });
 
   const saveControls = next => {
     controlBindingsRef.current = next;
@@ -155,25 +176,44 @@ function App() {
   };
   const publishHud = () => {
     const w = world.current;
-    setHud({ hp: w.fighters.map(f => f.hp), colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]), scores: [...w.scores], round: w.round, elapsed: w.elapsed, result: w.result, matchOver: w.matchOver, playing: w.playing, pausedBy: w.pausedBy ?? null, names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]), attackCooldowns: w.fighters.map(f => ({ punch: f.punchCooldown ?? 0, kick: f.kickCooldown ?? 0, kamehameha: f.kamehamehaCooldown ?? 0 })) });
+    setHud({
+      hp: w.fighters.map(f => f.hp),
+      disconnected: w.fighters.map(f => Boolean(f.disconnected)),
+      colorIndices: w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]),
+      scores: [...w.scores],
+      round: w.round,
+      elapsed: w.elapsed,
+      result: w.result,
+      matchOver: w.matchOver,
+      playing: w.playing,
+      pausedBy: w.pausedBy ?? null,
+      names: w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]),
+      attackCooldowns: w.fighters.map(f => ({ punch: f.punchCooldown ?? 0, kick: f.kickCooldown ?? 0, kamehameha: f.kamehamehaCooldown ?? 0 })),
+    });
+  };
+  const broadcastFromHost = payload => {
+    for (const conn of connections.current) {
+      if (conn?.open) {
+        try { conn.send(payload); } catch {}
+      }
+    }
   };
   const sendHostState = () => {
-    if (mode.current !== "host" || !connection.current?.open) return;
+    if (mode.current !== "host") return;
     const w = world.current;
-    connection.current.send({ type: "state", state: { fighters: w.fighters, projectiles: w.projectiles, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, pausedBy: w.pausedBy ?? null, hitEffect: w.hitEffect ?? null } });
+    broadcastFromHost({ type: "state", state: { fighters: w.fighters, projectiles: w.projectiles, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, pausedBy: w.pausedBy ?? null, hitEffect: w.hitEffect ?? null } });
   };
-  const createArenaWorld = (scores = [0, 0], round = 1, colors = defaultColorIndices, names = defaultPlayerNames, headbands = defaultHeadbandColorIndices) => {
-    const next = freshWorld(scores, round, colors, names, headbands);
-    if (arenaChoice === 1) { next.fighters[0].x = 760; next.fighters[1].x = W - 760; }
-    return next;
-  };
+  const createArenaWorld = (scores = [0, 0], round = 1, colors = defaultColorIndices, names = [defaultPlayerNames[0], defaultPlayerNames[1]], headbands = defaultHeadbandColorIndices, disconnectedFlags = []) => (
+    freshWorld(scores, round, colors, names, headbands, disconnectedFlags, arenaChoice)
+  );
   const advance = () => {
-    if (mode.current === "guest") { if (connection.current?.open) connection.current.send({ type: "next" }); return; }
+    if (mode.current === "guest") { if (guestConnection.current?.open) guestConnection.current.send({ type: "next" }); return; }
     const w = world.current, scores = [...w.scores], round = w.matchOver ? 1 : w.round + 1;
     const colorIndices = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
     const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
     const headbands = w.fighters.map((f, i) => f.headbandColorIndex ?? defaultHeadbandColorIndices[i]);
-    world.current = createArenaWorld(w.matchOver ? [0, 0] : scores, round, colorIndices, names, headbands);
+    const disconnectedFlags = w.fighters.map(f => Boolean(f.disconnected));
+    world.current = createArenaWorld(w.matchOver ? scores.map(() => 0) : scores, round, colorIndices, names, headbands, disconnectedFlags);
     publishHud();
     sendHostState();
   };
@@ -197,81 +237,193 @@ function App() {
     try { directoryPeer.current?.destroy(); const p = new Peer(); directoryPeer.current = p; p.on("open", refreshRooms); p.on("error", err => setStatus("Raumliste nicht verfügbar (" + err.type + ").")); }
     catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
-  function startOnlineMatch(scores = [0, 0], round = 1) {
+  function startOnlineMatch(scores = null, round = 1) {
     if (mode.current !== "host") return;
-    const old = world.current;
-    const colors = old.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]);
-    const names = old.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]);
-    const headbands = old.fighters.map((f, i) => f.headbandColorIndex ?? defaultHeadbandColorIndices[i]);
-    world.current = createArenaWorld(scores, round, colors, names, headbands);
-    readyRef.current = [false, false]; setReadyFlags([false, false]);
-    rematchRef.current = [false, false]; setRematchVotes([false, false]);
+    const roster = [...lobbyPlayersRef.current].sort((a, b) => a.slot - b.slot);
+    if (roster.length < 2) return;
+    const slotMap = {};
+    const indexToSlot = [];
+    roster.forEach((entry, idx) => {
+      slotMap[entry.slot] = idx;
+      indexToSlot[idx] = entry.slot;
+    });
+    matchSlotToIndexRef.current = slotMap;
+    matchIndexToSlotRef.current = indexToSlot;
+    const colors = roster.map((entry, idx) => entry.colorIndex ?? defaultColorIndices[idx]);
+    const names = roster.map((entry, idx) => entry.name ?? defaultPlayerNames[idx]);
+    const headbands = roster.map((entry, idx) => entry.headbandColorIndex ?? defaultHeadbandColorIndices[idx]);
+    const initialScores = Array.isArray(scores) ? scores : roster.map(() => 0);
+    world.current = createArenaWorld(initialScores, round, colors, names, headbands);
+    readyRef.current = [false, false, false, false]; setReadyFlags([false, false, false, false]);
+    rematchRef.current = [false, false, false, false]; setRematchVotes([false, false, false, false]);
+    remoteInputs.current = [{}, {}, {}, {}];
+    updateSelfIndex(0);
     setScreen("game"); publishHud();
-    if (connection.current?.open) connection.current.send({ type: "start-match", state: world.current });
+    roster.forEach((entry, idx) => {
+      if (entry.slot === 0) return;
+      const conn = connections.current[entry.slot];
+      if (conn?.open) conn.send({ type: "start-match", state: world.current, playerIndex: idx });
+    });
   }
-  function setReady(player, ready) {
-    const next = [...readyRef.current]; next[player] = ready; readyRef.current = next; setReadyFlags(next);
-    if (connection.current?.open) connection.current.send({ type: "ready-state", player, ready });
-    if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
+  function setReady(slot, ready) {
+    if (mode.current === "guest") {
+      const next = [...readyRef.current]; next[slot] = ready; readyRef.current = next; setReadyFlags(next);
+      if (guestConnection.current?.open) guestConnection.current.send({ type: "ready-state", player: slot, ready });
+      return;
+    }
+    const next = [...readyRef.current]; next[slot] = ready; readyRef.current = next; setReadyFlags(next);
+    broadcastFromHost({ type: "lobby-update", players: lobbyPlayersRef.current, readyFlags: next, arenaChoice });
+    if (lobbyPlayersRef.current.length >= 2 && lobbyPlayersRef.current.every(pl => next[pl.slot])) startOnlineMatch(null, 1);
   }
   function voteForRematch(player) {
     if (mode.current === "local" || mode.current === "bot") { const w = world.current; const colors = w.fighters.map((f, i) => f.colorIndex ?? defaultColorIndices[i]); const names = w.fighters.map((f, i) => f.name ?? defaultPlayerNames[i]); const headbands = w.fighters.map((f, i) => f.headbandColorIndex ?? defaultHeadbandColorIndices[i]); world.current = createArenaWorld([0, 0], 1, colors, names, headbands); publishHud(); return; }
+    if (mode.current === "guest") {
+      const next = [...rematchRef.current]; next[player] = true; rematchRef.current = next; setRematchVotes(next);
+      if (guestConnection.current?.open) guestConnection.current.send({ type: "rematch-vote", player });
+      return;
+    }
     const next = [...rematchRef.current]; next[player] = true; rematchRef.current = next; setRematchVotes(next);
-    if (connection.current?.open) connection.current.send({ type: "rematch-vote", player });
-    if (mode.current === "host" && next[0] && next[1]) startOnlineMatch([0, 0], 1);
+    broadcastFromHost({ type: "rematch-state", rematchVotes: next });
+    const connected = world.current.fighters.filter(f => !f.disconnected);
+    if (connected.length >= 2 && connected.every(f => next[f.i])) startOnlineMatch(null, 1);
   }
   function hostGame() {
-    connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy();
-    connection.current = null; peer.current = null; directoryPeer.current = null;
-    setOnlineMode("host"); mode.current = "host"; setStatus("Raum wird erstellt …"); setRoom("");
+    connections.current.forEach(c => { try { c?.close(); } catch {} });
+    guestConnection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy();
+    connections.current = []; guestConnection.current = null; peer.current = null; directoryPeer.current = null;
+    setOnlineMode("host"); mode.current = "host"; updateSelfIndex(0); setStatus("Raum wird erstellt …"); setRoom("");
     const hostName = normalizePlayerName(playerName, "Spieler 1");
-    let remoteName = "Spieler 2", remoteColorIndex = defaultColorIndices[1], remoteHeadbandColorIndex = defaultHeadbandColorIndices[1], attempts = 0;
+    const hostEntry = { slot: 0, name: hostName, colorIndex: selectedColors[0], headbandColorIndex: selectedHeadbandColors[0] };
+    lobbyPlayersRef.current = [hostEntry];
+    setLobbyPlayers([hostEntry]);
+    readyRef.current = [false, false, false, false]; setReadyFlags([false, false, false, false]);
+    rematchRef.current = [false, false, false, false]; setRematchVotes([false, false, false, false]);
+    let attempts = 0;
+
+    const handleGuestDeparture = slot => {
+      const conn = connections.current[slot];
+      connections.current[slot] = null;
+      remoteInputs.current[slot] = {};
+      if (!conn) return;
+
+      lobbyPlayersRef.current = lobbyPlayersRef.current.filter(pl => pl.slot !== slot);
+      setLobbyPlayers([...lobbyPlayersRef.current]);
+      readyRef.current[slot] = false;
+      setReadyFlags([...readyRef.current]);
+
+      if (screenRef.current === "game") {
+        const fighterIdx = matchSlotToIndexRef.current[slot];
+        const w = world.current;
+        if (Number.isInteger(fighterIdx) && w.fighters[fighterIdx]) {
+          w.fighters[fighterIdx].disconnected = true;
+          w.fighters[fighterIdx].hp = 0;
+        }
+        const remaining = w.fighters.filter(f => !f.disconnected);
+        if (remaining.length <= 1) {
+          disconnectRef.current(true);
+          return;
+        }
+        if (w.pausedBy === fighterIdx) w.pausedBy = null;
+        if (w.playing) {
+          const alive = remaining.filter(f => f.hp > 0);
+          if (alive.length === 1) {
+            w.playing = false; w.result = alive[0].i; w.scores[alive[0].i]++; w.matchOver = w.scores[alive[0].i] >= 2;
+          }
+        } else if (remaining.every(f => rematchRef.current[f.i])) {
+          startOnlineMatch(null, 1);
+          return;
+        }
+        publishHud();
+        sendHostState();
+      } else if (screenRef.current === "ready") {
+        if (lobbyPlayersRef.current.length <= 1) {
+          setStatus("Spieler hat den Raum verlassen · warte auf weitere Spieler.");
+          setScreen("create");
+        } else {
+          broadcastFromHost({ type: "lobby-update", players: lobbyPlayersRef.current, readyFlags: readyRef.current, arenaChoice });
+          setStatus(`${lobbyPlayersRef.current.length}/4 Spieler im Raum · alle müssen bereit klicken.`);
+          if (lobbyPlayersRef.current.every(pl => readyRef.current[pl.slot])) startOnlineMatch(null, 1);
+        }
+      }
+    };
+
     const startHost = () => {
       attempts += 1;
       try {
         const p = new Peer(createRoomCode()); peer.current = p; let opened = false;
-        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner · teile den Raumcode."); });
+        p.on("open", id => { opened = true; setRoom(id); setStatus("Warte auf Gegner (bis zu 4 Spieler) · teile den Raumcode."); });
         p.on("connection", conn => {
-          if (connection.current?.open) { const reject = () => { if (conn.open) conn.send({ type: "join-rejected", reason: "full" }); setTimeout(() => conn.close(), 100); }; if (conn.open) reject(); else conn.on("open", reject); return; }
-          connection.current = conn;
+          let assignedSlot = null;
           conn.on("data", data => {
             if (data?.type === "join-request") {
-              remoteName = normalizePlayerName(data.name, "Spieler 2");
-              if (Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length) remoteColorIndex = data.colorIndex;
-              if (Number.isInteger(data.headbandColorIndex) && data.headbandColorIndex >= 0 && data.headbandColorIndex < minecraftColors.length) remoteHeadbandColorIndex = data.headbandColorIndex;
-              conn.send({ type: "join-accepted", name: hostName, colorIndex: selectedColors[0], headbandColorIndex: selectedHeadbandColors[0], arenaChoice });
-              world.current = createArenaWorld([0, 0], 1, [selectedColors[0], remoteColorIndex], [hostName, remoteName], [selectedHeadbandColors[0], remoteHeadbandColorIndex]);
-              readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]);
-              setStatus("Beide Spieler müssen bereit klicken."); setScreen("ready"); publishHud();
+              if (screenRef.current === "game") {
+                try { conn.send({ type: "join-rejected", reason: "started" }); } catch {}
+                setTimeout(() => { try { conn.close(); } catch {} }, 100);
+                return;
+              }
+              const freeSlot = [1, 2, 3].find(s => !connections.current[s]?.open);
+              if (!freeSlot) {
+                try { conn.send({ type: "join-rejected", reason: "full" }); } catch {}
+                setTimeout(() => { try { conn.close(); } catch {} }, 100);
+                return;
+              }
+              assignedSlot = freeSlot;
+              connections.current[freeSlot] = conn;
+              const guestName = normalizePlayerName(data.name, "Spieler " + (freeSlot + 1));
+              const guestColor = Number.isInteger(data.colorIndex) && data.colorIndex >= 0 && data.colorIndex < minecraftColors.length ? data.colorIndex : defaultColorIndices[freeSlot];
+              const guestHeadband = Number.isInteger(data.headbandColorIndex) && data.headbandColorIndex >= 0 && data.headbandColorIndex < minecraftColors.length ? data.headbandColorIndex : defaultHeadbandColorIndices[freeSlot];
+              const entry = { slot: freeSlot, name: guestName, colorIndex: guestColor, headbandColorIndex: guestHeadband };
+              lobbyPlayersRef.current = [...lobbyPlayersRef.current.filter(pl => pl.slot !== freeSlot), entry].sort((a, b) => a.slot - b.slot);
+              setLobbyPlayers([...lobbyPlayersRef.current]);
+              readyRef.current = readyRef.current.map((val, i) => (i === freeSlot ? false : val));
+              setReadyFlags([...readyRef.current]);
+              conn.send({ type: "join-accepted", slot: freeSlot, arenaChoice, players: lobbyPlayersRef.current, readyFlags: readyRef.current });
+              broadcastFromHost({ type: "lobby-update", players: lobbyPlayersRef.current, readyFlags: readyRef.current, arenaChoice });
+              setStatus(`${lobbyPlayersRef.current.length}/4 Spieler im Raum · alle müssen bereit klicken.`);
+              setScreen("ready");
             }
+            if (assignedSlot === null) return;
             if (data?.type === "ready-state") {
-              const next = [...readyRef.current]; next[data.player === 0 ? 0 : 1] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next);
-              if (next[0] && next[1]) startOnlineMatch([0, 0], 1);
+              const next = [...readyRef.current]; next[assignedSlot] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next);
+              broadcastFromHost({ type: "lobby-update", players: lobbyPlayersRef.current, readyFlags: next, arenaChoice });
+              if (lobbyPlayersRef.current.length >= 2 && lobbyPlayersRef.current.every(pl => next[pl.slot])) startOnlineMatch(null, 1);
             }
             if (data?.type === "rematch-vote") {
-              const next = [...rematchRef.current]; next[data.player === 0 ? 0 : 1] = true; rematchRef.current = next; setRematchVotes(next);
-              if (next[0] && next[1]) startOnlineMatch([0, 0], 1);
+              const fighterIdx = matchSlotToIndexRef.current[assignedSlot];
+              if (Number.isInteger(fighterIdx)) {
+                const next = [...rematchRef.current]; next[fighterIdx] = true; rematchRef.current = next; setRematchVotes(next);
+                broadcastFromHost({ type: "rematch-state", rematchVotes: next });
+                const connected = world.current.fighters.filter(f => !f.disconnected);
+                if (connected.length >= 2 && connected.every(f => next[f.i])) startOnlineMatch(null, 1);
+              }
             }
-            if (data?.type === "input") remoteInput.current = data.input;
+            if (data?.type === "input") {
+              const fighterIdx = matchSlotToIndexRef.current[assignedSlot];
+              if (Number.isInteger(fighterIdx)) remoteInputs.current[fighterIdx] = data.input;
+            }
             if (data?.type === "next") advanceRef.current();
-            if (data?.type === "pause" && world.current.playing && world.current.pausedBy === null) {
-              keys.current.clear();
-              clearTouchInputs();
-              world.current.pausedBy = 1;
-              publishHud();
-              sendHostState();
+            if (data?.type === "pause") {
+              const fighterIdx = matchSlotToIndexRef.current[assignedSlot];
+              if (Number.isInteger(fighterIdx) && world.current.playing && world.current.pausedBy === null) {
+                keys.current.clear();
+                clearTouchInputs();
+                world.current.pausedBy = fighterIdx;
+                publishHud();
+                sendHostState();
+              }
             }
-            if (data?.type === "resume" && world.current.pausedBy === 1) {
-              world.current.pausedBy = null;
-              publishHud();
-              sendHostState();
+            if (data?.type === "resume") {
+              const fighterIdx = matchSlotToIndexRef.current[assignedSlot];
+              if (Number.isInteger(fighterIdx) && world.current.pausedBy === fighterIdx) {
+                world.current.pausedBy = null;
+                publishHud();
+                sendHostState();
+              }
             }
-            if (data?.type === "leave-to-menu") disconnectRef.current(false);
+            if (data?.type === "leave-to-menu") handleGuestDeparture(assignedSlot);
           });
           conn.on("close", () => {
-            if (connection.current === conn) connection.current = null;
-            if (screenRef.current === "game" || screenRef.current === "ready") disconnectRef.current(false);
-            else setStatus("Verbindung getrennt");
+            if (assignedSlot !== null && connections.current[assignedSlot] === conn) handleGuestDeparture(assignedSlot);
           });
         });
         p.on("error", err => { if (peer.current !== p) return; if (!opened && err.type === "unavailable-id" && attempts < 10) { peer.current = null; p.destroy(); startHost(); } else setStatus("Verbindung fehlgeschlagen: " + err.type); });
@@ -280,31 +432,63 @@ function App() {
   }
   function joinGame(code = joinCode.trim()) {
     code = code.trim(); if (!/^\d{6}$/.test(code)) { setStatus("Bitte einen 6-stelligen Zahlencode eingeben."); return; }
-    connection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy();
-    connection.current = null; peer.current = null; directoryPeer.current = null;
+    connections.current.forEach(c => { try { c?.close(); } catch {} });
+    guestConnection.current?.close(); peer.current?.destroy(); directoryPeer.current?.destroy();
+    connections.current = []; guestConnection.current = null; peer.current = null; directoryPeer.current = null;
     setRoom(code); setOnlineMode("guest"); mode.current = "guest"; setStatus("Verbinde …");
     try {
       const p = new Peer(); peer.current = p;
       p.on("open", () => {
-        const conn = p.connect(code, { reliable: true }); connection.current = conn;
-        conn.on("open", () => conn.send({ type: "join-request", colorIndex: selectedColors[0], headbandColorIndex: selectedHeadbandColors[0], name: normalizePlayerName(playerName, "Spieler 2") }));
+        const conn = p.connect(code, { reliable: true }); guestConnection.current = conn;
+        conn.on("open", () => conn.send({ type: "join-request", colorIndex: selectedColors[0], headbandColorIndex: selectedHeadbandColors[0], name: normalizePlayerName(playerName, "Spieler") }));
         conn.on("data", data => {
-          if (data?.type === "join-rejected") { setStatus(data.reason === "full" ? "Dieser Raum ist bereits voll." : "Beitritt nicht möglich."); setScreen("online"); conn.close(); p.destroy(); if (connection.current === conn) connection.current = null; if (peer.current === p) peer.current = null; }
+          if (data?.type === "join-rejected") {
+            setStatus(data.reason === "started" ? "Dieses Spiel läuft bereits." : data.reason === "full" ? "Dieser Raum ist bereits voll (max. 4 Spieler)." : "Beitritt nicht möglich.");
+            setScreen("online"); conn.close(); p.destroy();
+            if (guestConnection.current === conn) guestConnection.current = null;
+            if (peer.current === p) peer.current = null;
+          }
           if (data?.type === "join-accepted") {
             if (Number.isInteger(data.arenaChoice)) setArenaChoice(data.arenaChoice);
-            world.current = createArenaWorld([0, 0], 1, [data.colorIndex ?? defaultColorIndices[0], selectedColors[0]], [normalizePlayerName(data.name, "Spieler 1"), normalizePlayerName(playerName, "Spieler 2")], [data.headbandColorIndex ?? defaultHeadbandColorIndices[0], selectedHeadbandColors[0]]);
-            readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]);
-            setStatus("Beide Spieler müssen bereit klicken."); setScreen("ready"); publishHud();
+            const mySlot = Number.isInteger(data.slot) ? data.slot : 1;
+            updateSelfIndex(mySlot);
+            const list = Array.isArray(data.players) ? data.players : [];
+            lobbyPlayersRef.current = list; setLobbyPlayers(list);
+            const flags = Array.isArray(data.readyFlags) ? data.readyFlags : [false, false, false, false];
+            readyRef.current = flags; setReadyFlags(flags);
+            rematchRef.current = [false, false, false, false]; setRematchVotes([false, false, false, false]);
+            setStatus(`${list.length}/4 Spieler im Raum · alle müssen bereit klicken.`); setScreen("ready");
           }
-          if (data?.type === "ready-state") { const next = [...readyRef.current]; next[data.player === 0 ? 0 : 1] = Boolean(data.ready); readyRef.current = next; setReadyFlags(next); }
-          if (data?.type === "rematch-vote") { const next = [...rematchRef.current]; next[data.player === 0 ? 0 : 1] = true; rematchRef.current = next; setRematchVotes(next); }
-          if (data?.type === "start-match") { world.current = { ...data.state, projectiles: data.state.projectiles || [], pausedBy: data.state.pausedBy ?? null, prev: [{}, {}] }; readyRef.current = [false, false]; setReadyFlags([false, false]); rematchRef.current = [false, false]; setRematchVotes([false, false]); setStatus("Kampf läuft"); setScreen("game"); publishHud(); }
-          if (data?.type === "state") { world.current = { ...data.state, projectiles: data.state.projectiles || [], pausedBy: data.state.pausedBy ?? null, prev: world.current.prev || [{}, {}] }; publishHud(); }
+          if (data?.type === "lobby-update") {
+            if (Number.isInteger(data.arenaChoice)) setArenaChoice(data.arenaChoice);
+            const list = Array.isArray(data.players) ? data.players : [];
+            lobbyPlayersRef.current = list; setLobbyPlayers(list);
+            const flags = Array.isArray(data.readyFlags) ? data.readyFlags : [false, false, false, false];
+            readyRef.current = flags; setReadyFlags(flags);
+            setStatus(`${list.length}/4 Spieler im Raum · alle müssen bereit klicken.`);
+          }
+          if (data?.type === "rematch-state") {
+            const votes = Array.isArray(data.rematchVotes) ? data.rematchVotes : [false, false, false, false];
+            rematchRef.current = votes; setRematchVotes(votes);
+          }
+          if (data?.type === "start-match") {
+            if (Number.isInteger(data.playerIndex)) updateSelfIndex(data.playerIndex);
+            const count = data.state.fighters?.length || 2;
+            world.current = { ...data.state, projectiles: data.state.projectiles || [], pausedBy: data.state.pausedBy ?? null, prev: Array.from({ length: count }, () => ({})) };
+            readyRef.current = [false, false, false, false]; setReadyFlags([false, false, false, false]);
+            rematchRef.current = [false, false, false, false]; setRematchVotes([false, false, false, false]);
+            setStatus("Kampf läuft"); setScreen("game"); publishHud();
+          }
+          if (data?.type === "state") {
+            const count = data.state.fighters?.length || 2;
+            world.current = { ...data.state, projectiles: data.state.projectiles || [], pausedBy: data.state.pausedBy ?? null, prev: world.current.prev || Array.from({ length: count }, () => ({})) };
+            publishHud();
+          }
           if (data?.type === "leave-to-menu") disconnectRef.current(false);
         });
         conn.on("error", () => setStatus("Verbindung fehlgeschlagen"));
         conn.on("close", () => {
-          if (connection.current === conn) connection.current = null;
+          if (guestConnection.current === conn) guestConnection.current = null;
           if (screenRef.current === "game" || screenRef.current === "ready") disconnectRef.current(false);
           else setStatus("Verbindung getrennt");
         });
@@ -312,16 +496,16 @@ function App() {
       p.on("error", err => setStatus("Verbindung fehlgeschlagen: " + err.type));
     } catch { setStatus("PeerJS konnte nicht gestartet werden."); }
   }
-  function localGame() { mode.current = "local"; setOnlineMode("local"); setStatus("Lokal · 2 Spieler"); world.current = createArenaWorld([0, 0], 1, selectedColors, ["Spieler 1", "Spieler 2"], selectedHeadbandColors); publishHud(); setScreen("game"); }
-  function startBotGame() { mode.current = "bot"; setOnlineMode("local"); setStatus("Lokal · Bot · " + botDifficulty); const labels = { leicht: "LEICHT", mittel: "MITTEL", schwer: "SCHWER" }; world.current = createArenaWorld([0, 0], 1, selectedColors, [normalizePlayerName(playerName, "Spieler 1"), "BOT · " + labels[botDifficulty]], selectedHeadbandColors); publishHud(); setScreen("game"); }
+  function localGame() { mode.current = "local"; setOnlineMode("local"); updateSelfIndex(0); setStatus("Lokal · 2 Spieler"); world.current = createArenaWorld([0, 0], 1, selectedColors, ["Spieler 1", "Spieler 2"], selectedHeadbandColors); publishHud(); setScreen("game"); }
+  function startBotGame() { mode.current = "bot"; setOnlineMode("local"); updateSelfIndex(0); setStatus("Lokal · Bot · " + botDifficulty); const labels = { leicht: "LEICHT", mittel: "MITTEL", schwer: "SCHWER" }; world.current = createArenaWorld([0, 0], 1, selectedColors, [normalizePlayerName(playerName, "Spieler 1"), "BOT · " + labels[botDifficulty]], selectedHeadbandColors); publishHud(); setScreen("game"); }
   function pauseGame() {
     if (screenRef.current !== "game" || !world.current.playing || world.current.pausedBy !== null) return;
     keys.current.clear();
     clearTouchInputs();
     if (mode.current === "guest") {
-      world.current.pausedBy = 1;
+      world.current.pausedBy = selfIndexRef.current;
       publishHud();
-      if (connection.current?.open) connection.current.send({ type: "pause", by: 1 });
+      if (guestConnection.current?.open) guestConnection.current.send({ type: "pause" });
       return;
     }
     world.current.pausedBy = 0;
@@ -333,10 +517,10 @@ function App() {
     keys.current.clear();
     clearTouchInputs();
     if (mode.current === "guest") {
-      if (world.current.pausedBy !== 1) return;
+      if (world.current.pausedBy !== selfIndexRef.current) return;
       world.current.pausedBy = null;
       publishHud();
-      if (connection.current?.open) connection.current.send({ type: "resume" });
+      if (guestConnection.current?.open) guestConnection.current.send({ type: "resume" });
       return;
     }
     if (mode.current === "host" && world.current.pausedBy !== 0) return;
@@ -350,21 +534,34 @@ function App() {
     else resumeGame();
   };
   function disconnect(notifyPeer = true) {
-    const oldConn = connection.current, oldPeer = peer.current, oldDir = directoryPeer.current;
-    connection.current = null; peer.current = null; directoryPeer.current = null;
+    const oldConns = [...connections.current], oldGuestConn = guestConnection.current, oldPeer = peer.current, oldDir = directoryPeer.current;
+    connections.current = []; guestConnection.current = null; peer.current = null; directoryPeer.current = null;
     let sentLeave = false;
-    if (notifyPeer && oldConn?.open) {
-      try { oldConn.send({ type: "leave-to-menu" }); sentLeave = true; } catch {}
+    if (notifyPeer) {
+      if (oldGuestConn?.open) {
+        try { oldGuestConn.send({ type: "leave-to-menu" }); sentLeave = true; } catch {}
+      }
+      for (const c of oldConns) {
+        if (c?.open) {
+          try { c.send({ type: "leave-to-menu" }); sentLeave = true; } catch {}
+        }
+      }
     }
-    if (sentLeave) {
-      setTimeout(() => { try { oldConn?.close(); } catch {} try { oldPeer?.destroy(); } catch {} try { oldDir?.destroy(); } catch {} }, 80);
-    } else {
-      try { oldConn?.close(); } catch {}
+    const cleanup = () => {
+      oldConns.forEach(c => { try { c?.close(); } catch {} });
+      try { oldGuestConn?.close(); } catch {}
       try { oldPeer?.destroy(); } catch {}
       try { oldDir?.destroy(); } catch {}
-    }
+    };
+    if (sentLeave) setTimeout(cleanup, 80);
+    else cleanup();
     keys.current.clear();
     clearTouchInputs();
+    lobbyPlayersRef.current = []; setLobbyPlayers([]);
+    readyRef.current = [false, false, false, false]; setReadyFlags([false, false, false, false]);
+    rematchRef.current = [false, false, false, false]; setRematchVotes([false, false, false, false]);
+    remoteInputs.current = [{}, {}, {}, {}];
+    updateSelfIndex(0);
     mode.current = "local"; setOnlineMode("local"); setRoom(""); setStatus("Bereit"); setScreen("menu"); world.current = createArenaWorld(); publishHud();
   }
   disconnectRef.current = disconnect;
@@ -520,19 +717,28 @@ function App() {
       d.ground = false; d.flash = damage >= 100 ? 0.24 : 0.18;
       starBurst(d.x, hitY, hitColor);
       world.current.hitEffect = { id: ++hitEffectId, x: d.x, y: hitY, color: hitColor };
-      if (d.hp <= 0) finish(attackerIndex);
+      if (d.hp <= 0) {
+        burst(d.x, d.y - 80, fighterColor(d));
+        const alive = world.current.fighters.filter(f => !f.disconnected && f.hp > 0);
+        if (alive.length <= 1) finish(alive.length === 1 ? alive[0].i : attackerIndex);
+      }
     }
-    function strike(a, d, type) {
-      const dx = d.x - a.x, reach = type === "kick" ? 168 : 140;
-      const crouched = d.crouchAmount > .65;
-      const targetTop = d.y - (crouched ? 100 : 200);
+    function strike(a, type) {
+      const reach = type === "kick" ? 168 : 140;
       const hitCenter = a.y - (type === "kick" ? 58 : 140);
       const hitHalfHeight = 24;
-      const hitsVertically = hitCenter + hitHalfHeight >= targetTop && hitCenter - hitHalfHeight <= d.y;
-      if (type === "punch" && crouched) return;
-      if (Math.abs(dx) > reach || !hitsVertically || dx * a.face < 0) return;
-      const damage = type === "kick" ? (crouched ? 40 : 20) : 10;
-      applyHit(a.i, a.face, d, damage, type === "kick" ? 390 : 290, type === "kick" ? -150 : -70, d.y - (crouched ? 55 : 105), fighterColor(a));
+      for (const d of world.current.fighters) {
+        if (d.i === a.i || d.disconnected || d.hp <= 0) continue;
+        const dx = d.x - a.x;
+        const crouched = d.crouchAmount > .65;
+        const targetTop = d.y - (crouched ? 100 : 200);
+        const hitsVertically = hitCenter + hitHalfHeight >= targetTop && hitCenter - hitHalfHeight <= d.y;
+        if (type === "punch" && crouched) continue;
+        if (Math.abs(dx) > reach || !hitsVertically || dx * a.face < 0) continue;
+        const damage = type === "kick" ? (crouched ? 40 : 20) : 10;
+        applyHit(a.i, a.face, d, damage, type === "kick" ? 390 : 290, type === "kick" ? -150 : -70, d.y - (crouched ? 55 : 105), fighterColor(a));
+        if (!world.current.playing) break;
+      }
     }
     function burst(x, y, color) {
       for (let i = 0; i < 10; i++) {
@@ -733,10 +939,19 @@ function App() {
     function step(dt, inputs) {
       const w = world.current; if (!w.playing || w.pausedBy !== null) return;
       w.elapsed += dt;
-      for (let i = 0; i < 2; i++) {
-        const f = w.fighters[i], o = w.fighters[1 - i], cur = inputs[i] || {}, prev = w.prev[i] || {};
-        if (f.attackTime <= 0) f.face = o.x >= f.x ? 1 : -1;
+      const fighters = w.fighters;
+      for (let i = 0; i < fighters.length; i++) {
+        const f = fighters[i], cur = inputs[i] || {}, prev = w.prev[i] || {};
+        if (f.disconnected || f.hp <= 0) { w.prev[i] = { ...cur }; continue; }
         const move = (cur.right ? 1 : 0) - (cur.left ? 1 : 0);
+        if (f.attackTime <= 0) {
+          if (fighters.length === 2) {
+            const o = fighters[1 - i];
+            if (o) f.face = o.x >= f.x ? 1 : -1;
+          } else if (move !== 0) {
+            f.face = move > 0 ? 1 : -1;
+          }
+        }
         f.crouch = cur.crouch && f.attackTime <= 0;
         f.crouchAmount += ((f.crouch ? 1 : 0) - f.crouchAmount) * Math.min(1, dt * 16);
         f.vx = move * (f.crouch ? 90 : 330) * (f.attack === "kamehameha" && f.attackTime > 0 ? .25 : 1);
@@ -800,7 +1015,7 @@ function App() {
             }
           } else {
             const active = f.attack === "punch" ? f.attackTime < 205 && f.attackTime > 115 : f.attackTime < 310 && f.attackTime > 195;
-            if (active && !f.hit) { f.hit = true; strike(f, o, f.attack); }
+            if (active && !f.hit) { f.hit = true; strike(f, f.attack); }
           }
           if (f.attackTime === 0) f.attack = null;
         }
@@ -815,14 +1030,20 @@ function App() {
           if (Math.random() < .85) {
             particles.push({ x: p.x - p.dir * (10 + Math.random() * 24), y: p.y + (Math.random() - .5) * 32, vx: -p.dir * (80 + Math.random() * 140), vy: (Math.random() - .5) * 90, life: .26, color: Math.random() < .4 ? "#d9f4ff" : "#38b6ff", size: 3 + Math.random() * 3 });
           }
-          const d = w.fighters[1 - p.owner];
-          const crouched = d.crouchAmount > .65;
-          const targetTop = d.y - (crouched ? 100 : 200);
-          const hits = Math.abs(d.x - p.x) <= p.radius + 26 && p.y + p.radius >= targetTop && p.y - p.radius <= d.y;
-          if (hits) {
-            applyHit(p.owner, p.dir, d, 100, 520, -210, p.y, "#38b6ff");
-            if (!w.playing) break;
-          } else if (p.x >= -120 && p.x <= W + 120) {
+          let hitTarget = false;
+          for (const d of w.fighters) {
+            if (d.i === p.owner || d.disconnected || d.hp <= 0) continue;
+            const crouched = d.crouchAmount > .65;
+            const targetTop = d.y - (crouched ? 100 : 200);
+            const hits = Math.abs(d.x - p.x) <= p.radius + 26 && p.y + p.radius >= targetTop && p.y - p.radius <= d.y;
+            if (hits) {
+              applyHit(p.owner, p.dir, d, 100, 520, -210, p.y, "#38b6ff");
+              hitTarget = true;
+              break;
+            }
+          }
+          if (!w.playing) break;
+          if (!hitTarget && p.x >= -120 && p.x <= W + 120) {
             remaining.push(p);
           }
         }
@@ -1046,7 +1267,8 @@ function App() {
     }
     function draw() {
       ctx.drawImage(backgroundCanvas, 0, 0, W, H);
-      world.current.fighters.forEach(drawFighter);
+      const fighters = world.current.fighters;
+      fighters.filter(f => !f.disconnected && (fighters.length === 2 || f.hp > 0)).forEach(drawFighter);
       for (const p of world.current.projectiles || []) {
         const pulse = 1 + Math.sin(performance.now() * .035 + p.id) * .08;
         const r = (p.radius || 34) * pulse;
@@ -1108,21 +1330,27 @@ function App() {
         if (currentMode === "local" || currentMode === "host") {
           const bindings = currentMode === "local" ? localControlBindingsRef.current : controlBindingsRef.current;
           const local = mergeInput(inputFor(keys.current, 0, bindings, currentMode !== "local"), touchInputs.current[0]);
-          const remote = currentMode === "local" ? mergeInput(inputFor(keys.current, 1, bindings, false), touchInputs.current[1]) : remoteInput.current;
-          step(dt, [local, remote]);
+          if (currentMode === "local") {
+            const remote = mergeInput(inputFor(keys.current, 1, bindings, false), touchInputs.current[1]);
+            step(dt, [local, remote]);
+          } else {
+            const allInputs = world.current.fighters.map((_, idx) => (idx === 0 ? local : remoteInputs.current[idx] || {}));
+            step(dt, allInputs);
+          }
         } else if (currentMode === "bot") {
           const human = mergeInput(inputFor(keys.current, 0, controlBindingsRef.current, true), touchInputs.current[0]);
           step(dt, [human, botInput(dt)]);
         } else if (currentMode === "guest") {
           const effect = world.current.hitEffect;
           if (effect && effect.id !== lastHitEffectId) { lastHitEffectId = effect.id; starBurst(effect.x, effect.y, effect.color); }
-          if (connection.current?.open) connection.current.send({ type: "input", input: mergeInput(inputFor(keys.current, 0, controlBindingsRef.current), touchInputs.current[0]) });
+          if (guestConnection.current?.open) guestConnection.current.send({ type: "input", input: mergeInput(inputFor(keys.current, 0, controlBindingsRef.current), touchInputs.current[0]) });
         }
         for (const p of particles) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 450 * dt; if (p.spin) p.rotation = (p.rotation || 0) + p.spin * dt; }
         particles = particles.filter(p => p.life > 0);
       }
-      if (currentMode === "host" && connection.current?.open && now - lastNet > 70) {
-        const w = world.current; connection.current.send({ type: "state", state: { fighters: w.fighters, projectiles: w.projectiles, scores: w.scores, round: w.round, elapsed: w.elapsed, playing: w.playing, result: w.result, matchOver: w.matchOver, pausedBy: w.pausedBy ?? null, hitEffect: w.hitEffect } }); lastNet = now;
+      if (currentMode === "host" && now - lastNet > 70) {
+        sendHostState();
+        lastNet = now;
       }
       draw();
       if (now - lastHud > 120) { publishHud(); lastHud = now; }
@@ -1137,21 +1365,49 @@ function App() {
   }, [screen]);
 
   const clock = `${String(Math.floor(hud.elapsed / 60)).padStart(2, "0")}:${String(Math.floor(hud.elapsed % 60)).padStart(2, "0")}`;
-  const winner = hud.result === null ? "" : hud.names?.[hud.result] || (hud.result === 0 ? "NEON" : "RIOT");
-  const hudBindings = mode.current === "bot" ? [controlBindings[0], { punch: "BOT", kick: "BOT", kamehameha: "BOT" }] : onlineMode === "local" ? localControlBindings : [controlBindings[0], controlBindings[0]];
+  const winner = hud.result === null ? "" : hud.names?.[hud.result] || defaultPlayerNames[hud.result] || "SPIELER";
+  const winnerColor = hud.result !== null ? minecraftColors[hud.colorIndices?.[hud.result] ?? defaultColorIndices[hud.result]]?.hex : undefined;
+  const hudBindings = mode.current === "bot"
+    ? [controlBindings[0], { punch: "BOT", kick: "BOT", kamehameha: "BOT" }]
+    : onlineMode === "local"
+      ? localControlBindings
+      : hud.hp.map(() => controlBindings[0]);
   const bottomLeft = mode.current === "bot" || onlineMode !== "local" ? controlBindings[0] : localControlBindings[0];
-  const bottomRight = mode.current === "bot" ? null : onlineMode === "local" ? localControlBindings[1] : controlBindings[0];
-  const continueRound = () => voteForRematch(onlineMode === "host" ? 0 : 1);
-  const selfIndex = onlineMode === "host" ? 0 : 1;
+  const bottomRight = mode.current === "bot" ? null : onlineMode === "local" ? localControlBindings[1] : hud.hp.length > 2 ? null : controlBindings[0];
+  const activeOnlineFightersCount = Math.max(2, hud.hp.filter((_, i) => !hud.disconnected?.[i]).length);
+  const activeRematchCount = hud.hp.filter((_, i) => !hud.disconnected?.[i] && rematchVotes[i]).length;
+  const continueRound = () => voteForRematch(selfIndex);
 
   return <main className="app">
-    <header className="topline"><div className={screen === "menu" ? "brand brand-hidden" : "brand"}>STICK<span>MAN</span> FIGHTER</div><div className="header-actions"><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><button className="fullscreen-toggle" onClick={toggleFullscreen} aria-label={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"} title={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"}>{isFullscreen ? "VOLLBILD AUS" : "VOLLBILD ⛶"}</button></div><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? "ONLINE · P2P" : "ARENA FIGHTER"}</div></header>
+    <header className="topline"><div className={screen === "menu" ? "brand brand-hidden" : "brand"}>STICK<span>MAN</span> FIGHTER</div><div className="header-actions"><a className="lobby-return" href="https://kakteen.github.io/Kakteen-Lobby/">ZURÜCK ZUR LOBBY ↗</a><button className="fullscreen-toggle" onClick={toggleFullscreen} aria-label={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"} title={isFullscreen ? "Vollbild verlassen" : "Vollbild aktivieren"}>{isFullscreen ? "VOLLBILD AUS" : "VOLLBILD ⛶"}</button></div><div className="local-tag"><i /> {screen === "game" && onlineMode !== "local" ? `ONLINE · ${hud.hp.length} SPIELER` : "ARENA FIGHTER"}</div></header>
     <section className="cabinet">
-      {screen === "game" ? <div className="hud">
+      {screen === "game" ? (hud.hp.length > 2 ? <div className={"hud hud-multi players-" + hud.hp.length}>
+        <div className="versus multi"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div>{hud.playing && hud.pausedBy === null && <button type="button" className="pause-button" onClick={pauseGame} aria-label="Spiel pausieren">⏸ PAUSE</button>}</div>
+        <div className="multi-players">
+          {hud.hp.map((hp, i) => {
+            const pColor = minecraftColors[hud.colorIndices?.[i] ?? defaultColorIndices[i]].hex;
+            const isOut = hud.disconnected?.[i] || hp <= 0;
+            const b = hudBindings[i] || controlBindings[0];
+            const cds = hud.attackCooldowns?.[i] || {};
+            return <div key={i} className={isOut ? "player multi-card ko" : "player multi-card"}>
+              <div className="name-row"><span className="name" style={{ color: pColor }}>{hud.names?.[i] ?? defaultPlayerNames[i]}</span><span className="subname">{hud.disconnected?.[i] ? "WEG" : hp <= 0 ? "K.O." : i === selfIndex ? "DU" : "S" + (i + 1)}</span></div>
+              <div className="bar"><div className="fill" style={{ width: Math.min(100, hp / 2) + "%", "--fighter-color": pColor }} /></div>
+              <div className="multi-meta">
+                <div className="attack-hints">
+                  <div className={cds.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(b.punch)}</kbd>{cds.punch > 0 && <span className="cooldown-time">{formatCooldown(cds.punch)}s</span>}</div>
+                  <div className={cds.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(b.kick)}</kbd>{cds.kick > 0 && <span className="cooldown-time">{formatCooldown(cds.kick)}s</span>}</div>
+                  <div className={cds.kamehameha > 0 ? "attack-hint cooling" : "attack-hint"} title="Energie-ball"><span className="attack-icon kame-icon" aria-hidden="true" /><kbd>{formatBinding(b.kamehameha)}</kbd>{cds.kamehameha > 0 && <span className="cooldown-time">{formatCooldown(cds.kamehameha)}s</span>}</div>
+                </div>
+                <div className="score">SIEGE {hud.scores[i] ?? 0}</div>
+              </div>
+            </div>;
+          })}
+        </div>
+      </div> : <div className="hud">
         <div className="player"><div className="name-row"><span className="name p1" style={{ color: minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }}>{hud.names?.[0] ?? "NEON"}</span><span className="subname">SPIELER 01</span></div><div className="bar"><div className="fill" style={{ width: Math.min(100, hud.hp[0] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[0] ?? defaultColorIndices[0]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[0]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[0].punch)}</kbd>{hud.attackCooldowns?.[0]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].punch)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[0].kick)}</kbd>{hud.attackCooldowns?.[0]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kick)}s</span>}</div><div className={hud.attackCooldowns?.[0]?.kamehameha > 0 ? "attack-hint cooling" : "attack-hint"} title="Energie-ball"><span className="attack-icon kame-icon" aria-hidden="true" /><kbd>{formatBinding(hudBindings[0].kamehameha)}</kbd>{hud.attackCooldowns?.[0]?.kamehameha > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[0].kamehameha)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[0]}</div></div>
         <div className="versus"><div className="round">RUNDE {hud.round}</div><div className="timer">{clock}</div>{hud.playing && hud.pausedBy === null && <button type="button" className="pause-button" onClick={pauseGame} aria-label="Spiel pausieren">⏸ PAUSE</button>}</div>
         <div className="player right"><div className="name-row"><span className="name p2" style={{ color: minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }}>{hud.names?.[1] ?? "RIOT"}</span><span className="subname">SPIELER 02</span></div><div className="bar"><div className="fill p2fill" style={{ width: Math.min(100, hud.hp[1] / 2) + "%", "--fighter-color": minecraftColors[hud.colorIndices[1] ?? defaultColorIndices[1]].hex }} /></div><div className="attack-hints"><div className={hud.attackCooldowns?.[1]?.punch > 0 ? "attack-hint cooling" : "attack-hint"} title="Schlagen"><span className="attack-icon" aria-hidden="true">✊</span><kbd>{formatBinding(hudBindings[1].punch)}</kbd>{hud.attackCooldowns?.[1]?.punch > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].punch)}s</span>}</div><div className={hud.attackCooldowns?.[1]?.kick > 0 ? "attack-hint cooling" : "attack-hint"} title="Treten"><span className="attack-icon" aria-hidden="true">🦶</span><kbd>{formatBinding(hudBindings[1].kick)}</kbd>{hud.attackCooldowns?.[1]?.kick > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].kick)}s</span>}</div><div className={hud.attackCooldowns?.[1]?.kamehameha > 0 ? "attack-hint cooling" : "attack-hint"} title="Energie-ball"><span className="attack-icon kame-icon" aria-hidden="true" /><kbd>{formatBinding(hudBindings[1].kamehameha)}</kbd>{hud.attackCooldowns?.[1]?.kamehameha > 0 && <span className="cooldown-time">{formatCooldown(hud.attackCooldowns[1].kamehameha)}s</span>}</div></div><div className="score">SIEGE&nbsp; {hud.scores[1]}</div></div>
-      </div> : screen === "menu" ? <div className="menu-title"><span>STICKMAN</span> FIGHTER</div> : null}
+      </div>) : screen === "menu" ? <div className="menu-title"><span>STICKMAN</span> FIGHTER</div> : null}
       <div className="stage"><canvas ref={canvasRef} width={W} height={H} />
         {screen === "game" && hud.playing && hud.pausedBy === null && touchControls && (
           mode.current === "local" ? (
@@ -1198,9 +1454,9 @@ function App() {
                 <button type="button" className={pressedButtons["0-right"] ? "touch-btn dir right active" : "touch-btn dir right"} aria-label="Rechts bewegen" {...touchButtonProps(0, "right")}>▶</button>
               </div>
               <div className="touch-actions">
-                <button type="button" className={pressedButtons["0-punch"] ? "touch-btn action active" : hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.punch > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Schlagen" {...touchButtonProps(0, "punch")}><span>✊</span><small>SCHLAG</small>{hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.punch > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[mode.current === "guest" ? 1 : 0].punch)}s</em>}</button>
-                <button type="button" className={pressedButtons["0-kick"] ? "touch-btn action active" : hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kick > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Treten" {...touchButtonProps(0, "kick")}><span>🦶</span><small>TRITT</small>{hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kick > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[mode.current === "guest" ? 1 : 0].kick)}s</em>}</button>
-                <button type="button" className={pressedButtons["0-kamehameha"] ? "touch-btn action kame active" : hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kamehameha > 0 ? "touch-btn action kame cooling" : "touch-btn action kame"} aria-label="Energie-ball" {...touchButtonProps(0, "kamehameha")}><span className="kame-icon" aria-hidden="true" /><small>E-BALL</small>{hud.attackCooldowns?.[mode.current === "guest" ? 1 : 0]?.kamehameha > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[mode.current === "guest" ? 1 : 0].kamehameha)}s</em>}</button>
+                <button type="button" className={pressedButtons["0-punch"] ? "touch-btn action active" : hud.attackCooldowns?.[onlineMode === "local" ? 0 : selfIndex]?.punch > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Schlagen" {...touchButtonProps(0, "punch")}><span>✊</span><small>SCHLAG</small>{hud.attackCooldowns?.[onlineMode === "local" ? 0 : selfIndex]?.punch > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[onlineMode === "local" ? 0 : selfIndex].punch)}s</em>}</button>
+                <button type="button" className={pressedButtons["0-kick"] ? "touch-btn action active" : hud.attackCooldowns?.[onlineMode === "local" ? 0 : selfIndex]?.kick > 0 ? "touch-btn action cooling" : "touch-btn action"} aria-label="Treten" {...touchButtonProps(0, "kick")}><span>🦶</span><small>TRITT</small>{hud.attackCooldowns?.[onlineMode === "local" ? 0 : selfIndex]?.kick > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[onlineMode === "local" ? 0 : selfIndex].kick)}s</em>}</button>
+                <button type="button" className={pressedButtons["0-kamehameha"] ? "touch-btn action kame active" : hud.attackCooldowns?.[onlineMode === "local" ? 0 : selfIndex]?.kamehameha > 0 ? "touch-btn action kame cooling" : "touch-btn action kame"} aria-label="Energie-ball" {...touchButtonProps(0, "kamehameha")}><span className="kame-icon" aria-hidden="true" /><small>E-BALL</small>{hud.attackCooldowns?.[onlineMode === "local" ? 0 : selfIndex]?.kamehameha > 0 && <em className="touch-cd">{formatCooldown(hud.attackCooldowns[onlineMode === "local" ? 0 : selfIndex].kamehameha)}s</em>}</button>
               </div>
             </div>
           )
@@ -1244,7 +1500,7 @@ function App() {
             <div className="palette-grid">{minecraftColors.map((entry, index) => { const selected = (colorTarget === "character" ? selectedColors : selectedHeadbandColors)[colorPlayer] === index; return <button key={entry.name} className={selected ? "color-swatch selected" : "color-swatch"} onClick={() => colorTarget === "character" ? setSelectedColors(current => current.map((value, player) => player === colorPlayer ? index : value)) : setSelectedHeadbandColors(current => current.map((value, player) => player === colorPlayer ? index : value))} aria-label={entry.name + " für " + (colorTarget === "character" ? "Spieler" : "Stirnband von Spieler") + " " + (colorPlayer + 1)} aria-pressed={selected}><i style={{ backgroundColor: entry.hex }} /><span>{entry.name}</span></button>; })}</div>
             <div className="color-picker-actions"><button className="primary" onClick={() => setScreen(localReturnScreen)}>ZURÜCK</button></div>
           </>}
-          {screen === "online" && <><div className="eyebrow">ONLINE · 1 VS 1</div><h2 className="settings-title">ONLINE-LOBBY</h2>
+          {screen === "online" && <><div className="eyebrow">ONLINE · 2–4 SPIELER</div><h2 className="settings-title">ONLINE-LOBBY</h2>
             <label className="player-name-input"><span>DEIN NAME · MAX. 16 ZEICHEN</span><input value={playerName} onChange={e => setPlayerName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname" placeholder="Namen eingeben" /></label>
             <div className="online-options"><button className="primary" onClick={() => setScreen("create")}>RAUM ERSTELLEN</button><button className="secondary" onClick={() => { setSettingsReturnScreen("online"); setScreen("onlineSettings"); }}>EINSTELLUNGEN</button><button className="secondary" onClick={() => setScreen("colors")}>FARBE</button><button className="secondary" onClick={() => { setArenaReturnScreen("online"); setScreen("arena"); }}>ARENA</button></div>
             <div className="room-browser"><div className="room-browser-heading"><strong>RÄUME</strong><button className="text-button" onClick={refreshRooms}>AKTUALISIEREN ↻</button></div>
@@ -1252,13 +1508,15 @@ function App() {
               <div className="join-row"><input value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} placeholder="6-stelliger Zahlencode" /><button className="secondary" onClick={() => joinGame()}>BEITRETEN</button></div>
             </div><div className="status">{status}</div><div className="settings-actions"><button className="secondary" onClick={() => { directoryPeer.current?.destroy(); directoryPeer.current = null; setScreen("menu"); }}>ZURÜCK</button></div>
           </>}
-          {screen === "create" && <><div className="eyebrow">ONLINE · NEUER RAUM</div><h2 className="settings-title">RAUM ERSTELLEN</h2><p>Erstelle einen Raum und teile den sechsstelligen Raumcode mit deinem Gegner.</p>
+          {screen === "create" && <><div className="eyebrow">ONLINE · NEUER RAUM</div><h2 className="settings-title">RAUM ERSTELLEN</h2><p>Erstelle einen Raum und teile den sechsstelligen Raumcode mit bis zu 3 weiteren Spielern.</p>
             {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
-            <div className="settings-actions"><button className="secondary" onClick={() => { connection.current?.close(); peer.current?.destroy(); connection.current = null; peer.current = null; mode.current = "local"; setOnlineMode("local"); setRoom(""); openOnlineMenu(); }}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM ERSTELLEN</button></div><div className="status">{status}</div>
+            <div className="settings-actions"><button className="secondary" onClick={() => { connections.current.forEach(c => { try { c?.close(); } catch {} }); connections.current = []; guestConnection.current?.close(); guestConnection.current = null; peer.current?.destroy(); peer.current = null; mode.current = "local"; setOnlineMode("local"); setRoom(""); openOnlineMenu(); }}>ZURÜCK</button><button className="primary" onClick={() => hostGame()}>RAUM ERSTELLEN</button></div><div className="status">{status}</div>
           </>}
-          {screen === "ready" && <><div className="eyebrow">ONLINE · RAUM {room || joinCode}</div><h2 className="settings-title">BEREIT?</h2><p>Der Kampf startet, sobald beide Spieler bereit sind.</p>
-            <div className="ready-count">{readyFlags.filter(Boolean).length}/2 BEREIT</div>
-            <div className="settings-actions"><button className="secondary" onClick={disconnect}>ABBRECHEN</button><button className="primary ready-button" disabled={readyFlags[selfIndex]} onClick={() => setReady(selfIndex, true)}>{readyFlags[selfIndex] ? "BEREIT ✓" : "BEREIT"}</button></div>
+          {screen === "ready" && <><div className="eyebrow">ONLINE · RAUM {room || joinCode} · {lobbyPlayers.length}/4 SPIELER</div><h2 className="settings-title">BEREIT?</h2><p>Der Kampf startet mit 2, 3 oder 4 Spielern, sobald alle im Raum bereit sind.</p>
+            {room && <div className="room-code"><span>{room}</span><button onClick={copyRoom}>KOPIEREN</button></div>}
+            <div className="lobby-roster">{lobbyPlayers.map(pl => <div key={pl.slot} className={readyFlags[pl.slot] ? "lobby-player ready" : "lobby-player"}><i style={{ backgroundColor: minecraftColors[pl.colorIndex ?? defaultColorIndices[pl.slot]].hex }} /><span>{pl.name}{pl.slot === 0 ? " (HOST)" : ""}{pl.slot === selfIndex ? " · DU" : ""}</span><b>{readyFlags[pl.slot] ? "✓" : "…"}</b></div>)}</div>
+            <div className="ready-count">{lobbyPlayers.filter(pl => readyFlags[pl.slot]).length}/{Math.max(2, lobbyPlayers.length)} BEREIT</div>
+            <div className="settings-actions"><button className="secondary" onClick={() => disconnect(true)}>ABBRECHEN</button><button className="primary ready-button" disabled={readyFlags[selfIndex] || lobbyPlayers.length < 2} onClick={() => setReady(selfIndex, true)}>{readyFlags[selfIndex] ? "BEREIT ✓" : "BEREIT"}</button></div>
             <div className="status">{status}</div>
           </>}
           {screen === "onlineSettings" && <><div className="eyebrow">ONLINE · SEKTOR 1</div><h2 className="settings-title">STEUERUNG</h2><p>A/D bewegen · W oder Leertaste springen · S ducken · 8 schlagen · 9 treten · 0 Energie-ball.</p>
@@ -1282,12 +1540,12 @@ function App() {
           </>}
         </div></div>}
         {screen === "game" && hud.playing && hud.pausedBy !== null && <div className="overlay"><div className="modal pause-modal">{onlineMode !== "local" && hud.pausedBy !== selfIndex ? <><div className="eyebrow">ONLINE · PAUSE</div><h2 className="settings-title">PAUSIERT</h2><p className="pause-notice">Ein Spieler hat das Spiel pausiert.</p></> : <><div className="eyebrow">SPIEL PAUSIERT</div><h2 className="settings-title">PAUSE</h2><div className="pause-actions"><button type="button" className="primary" onClick={resumeGame}>WEITER</button><button type="button" className="secondary" onClick={() => disconnect(true)}>ZURÜCK INS MENÜ</button></div></>}</div></div>}
-        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{!hud.matchOver ? "Best of 3 — bereit für die nächste Runde?" : onlineMode === "local" ? "Der Kampf ist vorbei. Zeit für eine Revanche?" : "Beide Spieler müssen Rematch wählen, um ein neues Match zu starten."}</p><div className="round-actions">{!hud.matchOver ? <button className="primary" onClick={advance}>WEITERKÄMPFEN</button> : onlineMode === "local" ? <button className="primary" onClick={advance}>REVANCHE</button> : <div className="rematch-vote"><div className="vote-count">{rematchVotes.filter(Boolean).length}/2</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div>}<button className="secondary" onClick={() => disconnect(true)}>HAUPTMENÜ</button></div></div></div>}
+        {screen === "game" && !hud.playing && <div className="overlay"><div className="modal"><div className="eyebrow">{hud.matchOver ? "MATCH GEWONNEN" : "RUNDE VORBEI"}</div><h2 className={hud.result === 0 ? "winner lime" : "winner pink"} style={winnerColor ? { color: winnerColor } : undefined}>{winner} {hud.matchOver ? "GEWINNT!" : "PUNKT!"}</h2><p>{!hud.matchOver ? "Best of 3 — bereit für die nächste Runde?" : onlineMode === "local" ? "Der Kampf ist vorbei. Zeit für eine Revanche?" : "Alle verbundenen Spieler müssen Rematch wählen, um ein neues Match zu starten."}</p><div className="round-actions">{!hud.matchOver ? <button className="primary" onClick={advance}>WEITERKÄMPFEN</button> : onlineMode === "local" ? <button className="primary" onClick={advance}>REVANCHE</button> : <div className="rematch-vote"><div className="vote-count">{activeRematchCount}/{activeOnlineFightersCount}</div><button className="primary" disabled={rematchVotes[selfIndex]} onClick={continueRound}>REMATCH</button></div>}<button className="secondary" onClick={() => disconnect(true)}>HAUPTMENÜ</button></div></div></div>}
       </div>
       {touchControls && screen === "game" ? (
         <div className="bottom touch-bottom"><div className="hint">TOUCH-STEUERUNG AKTIV · BEST OF 3</div><button className="reset" onClick={() => disconnect(true)}>↻ ZUM MENÜ</button></div>
       ) : (
-        <div className="bottom"><div className="controls"><b>{formatBinding(bottomLeft.left)}</b><b>{formatBinding(bottomLeft.right)}</b> BEWEGEN · <b>{formatBinding(bottomLeft.jump)}{mode.current === "bot" || onlineMode !== "local" ? " / SPACE" : ""}</b> SPRINGEN<br/><b>{formatBinding(bottomLeft.punch)}</b> SCHLAG · <b>{formatBinding(bottomLeft.kick)}</b> TRITT · <b>{formatBinding(bottomLeft.kamehameha)}</b> ENERGIE-BALL · <b>{formatBinding(bottomLeft.crouch)}</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right">{bottomRight ? <><b>{formatBinding(bottomRight.left)}</b><b>{formatBinding(bottomRight.right)}</b> BEWEGEN · <b>{formatBinding(bottomRight.jump)}{onlineMode !== "local" ? " / SPACE" : ""}</b> SPRINGEN<br/><b>{formatBinding(bottomRight.punch)}</b> SCHLAG · <b>{formatBinding(bottomRight.kick)}</b> TRITT · <b>{formatBinding(bottomRight.kamehameha)}</b> ENERGIE-BALL · <b>{formatBinding(bottomRight.crouch)}</b> DUCKEN</> : <><b>BOT</b> STEUERT SICH SELBST<br/>SCHWIERIGKEIT: <b>{botDifficulty.toUpperCase()}</b></>}</div><button className="reset" onClick={() => disconnect(true)}>↻ ZUM MENÜ</button></div>
+        <div className="bottom"><div className="controls"><b>{formatBinding(bottomLeft.left)}</b><b>{formatBinding(bottomLeft.right)}</b> BEWEGEN · <b>{formatBinding(bottomLeft.jump)}{mode.current === "bot" || onlineMode !== "local" ? " / SPACE" : ""}</b> SPRINGEN<br/><b>{formatBinding(bottomLeft.punch)}</b> SCHLAG · <b>{formatBinding(bottomLeft.kick)}</b> TRITT · <b>{formatBinding(bottomLeft.kamehameha)}</b> ENERGIE-BALL · <b>{formatBinding(bottomLeft.crouch)}</b> DUCKEN</div><div className="hint">BEST OF 3 · FAIR PLAY</div><div className="controls right">{bottomRight ? <><b>{formatBinding(bottomRight.left)}</b><b>{formatBinding(bottomRight.right)}</b> BEWEGEN · <b>{formatBinding(bottomRight.jump)}{onlineMode !== "local" ? " / SPACE" : ""}</b> SPRINGEN<br/><b>{formatBinding(bottomRight.punch)}</b> SCHLAG · <b>{formatBinding(bottomRight.kick)}</b> TRITT · <b>{formatBinding(bottomRight.kamehameha)}</b> ENERGIE-BALL · <b>{formatBinding(bottomRight.crouch)}</b> DUCKEN</> : mode.current === "bot" ? <><b>BOT</b> STEUERT SICH SELBST<br/>SCHWIERIGKEIT: <b>{botDifficulty.toUpperCase()}</b></> : <><b>ONLINE</b> · {hud.hp.length} SPIELER<br/>GEGNER ÜBER <b>PEER-TO-PEER</b></>}</div><button className="reset" onClick={() => disconnect(true)}>↻ ZUM MENÜ</button></div>
       )}
     </section><footer className="footer"><span>STICKMAN FIGHTER — ARENA FIGHTER</span><span>NO DOWNLOAD · JUST FIGHT</span></footer>
   </main>;
